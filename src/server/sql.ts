@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex, utf8ByteLength } from '../support/sha256.js';
 export type ServerDialect = 'mssql' | 'oracle';
 
 /** 名称与命名空间由 introspect、历史表和 DDL 生成共用。 */
@@ -22,10 +22,10 @@ export class ServerSql {
     return `${this.dialect === 'mssql' ? 'N' : ''}'${value.replaceAll("'", "''")}'`;
   }
   name(value: string): string {
-    if (Buffer.byteLength(value) <= 128) return value;
+    if (utf8ByteLength(value) <= 128) return value;
     let prefix = value;
-    while (Buffer.byteLength(prefix) > 100) prefix = prefix.slice(0, -1);
-    return `${prefix}_${createHash('sha256').update(value).digest('hex').slice(0, 16)}`;
+    while (utf8ByteLength(prefix) > 100) prefix = prefix.slice(0, -1);
+    return `${prefix}_${sha256Hex(value).slice(0, 16)}`;
   }
 }
 

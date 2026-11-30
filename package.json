@@ -10,6 +10,10 @@
     ".": {
       "types": "./dist/index.d.mts",
       "import": "./dist/index.mjs"
+    },
+    "./ddl": {
+      "types": "./dist/ddl-entry.d.mts",
+      "import": "./dist/ddl-entry.mjs"
     }
   },
   "files": [
@@ -36,6 +40,7 @@
     "test:coverage": "vitest run --coverage --exclude tests/manual-postgres.test.ts",
     "check": "biome check . && yarn typecheck && yarn build && yarn test",
     "test:compat": "node scripts/test-compatibility.ts",
+    "test:ddl-package": "node scripts/test-ddl-package.ts",
     "test:package": "node scripts/test-package.ts",
     "prepack": "npm run build",
     "test:postgres-mysql": "bash scripts/test-postgres-mysql.sh"
@@ -50,6 +55,12 @@
     "pg": ">=8"
   },
   "peerDependenciesMeta": {
+    "@ts-grm/core": {
+      "optional": true
+    },
+    "@ts-grm/sql": {
+      "optional": true
+    },
     "better-sqlite3": {
       "optional": true
     },
@@ -79,6 +90,7 @@
     "@types/proper-lockfile": "4.1.4",
     "@vitest/coverage-v8": "4.0.16",
     "better-sqlite3": "^13.0.3",
+    "esbuild": "^0.28.0",
     "mssql": "^12.7.0",
     "mysql2": "^3.23.2",
     "oracledb": "^7",

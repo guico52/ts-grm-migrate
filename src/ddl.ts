@@ -10,7 +10,6 @@ import { diagnostic } from './diagnostics/error.js';
  */
 import type { Diff } from './diff/types.js';
 import type { Dialect } from './introspector.js';
-import type { SchemaDriver } from './schema/adapter.js';
 import type {
   Column,
   Constraint,
@@ -19,7 +18,6 @@ import type {
   Schema,
   Table as SchemaTable,
 } from './schema/model.js';
-import type { TableDef } from './vendor/ts-grm.js';
 
 /** 同一次 introspect/diff 得到的前后两份状态，整列重写的 DDL 需要用到。 */
 export interface DdlContext {
@@ -40,12 +38,21 @@ export interface DdlGenerator {
   createStatements(schema: Schema): ReadonlyArray<string>;
 }
 
+/**
+ * 上游原生建表能力的最小结构化接口。
+ *
+ * 不用 `@ts-grm` 的具体类型，DDL 子路径才能在不安装上游包的宿主里通过类型检查。
+ */
+export interface NativeTableDef {
+  toCreationStatements(driver: unknown): ReadonlyArray<string>;
+}
+
 /** DDL 生成器构造选项（目前仅 SQLite 需要：重建表/建表复用 ts-grm 原生） */
 export interface DdlGeneratorOptions {
   /** 方言类型映射（原生 toCreationStatements 需要；提供 tableDefs 时必填） */
-  driver?: SchemaDriver;
+  driver?: unknown;
   /** 表名 → 原生 TableDef（目标态模型产物；CREATE_TABLE / 重建表时条件复用原生） */
-  tableDefs?: ReadonlyMap<string, TableDef>;
+  tableDefs?: ReadonlyMap<string, NativeTableDef>;
 }
 
 // ---- 共享工具 --------------------------------------------------------------

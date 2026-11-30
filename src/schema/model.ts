@@ -1,11 +1,12 @@
 /**
  * 迁移引擎的「统一比较形状」——现状（introspection）与目标态（模型）都填充此形状。
  *
- * 设计原则：不重复设计表和字段结构。本模块的类型基于上游原生定义
- * （`TableDef` / `ColumnDef` / `ConstraintDef`，经 `src/vendor/ts-grm.ts` 镜像引入）
- * **直接继承引用**：
+ * 设计原则：不重复设计表和字段结构，且**不依赖 ts-grm 的运行时或类型**：
+ * 这里的表/列/约束字段是从上游 `TableDef` / `ColumnDef` / `ConstraintDef`
+ * 镜像出来的自包含结构类型（只保留 migrate 需要的部分）。这样 DDL 子路径
+ * (`ts-grm-migrate/ddl`) 的使用者即使不安装 `@ts-grm/*` 也能通过类型检查。
  *
- * - Omit 掉模型语义字段（entity / prop / declaringTable / when）与建表方法——
+ * - 省略模型语义字段（entity / prop / declaringTable / when）与建表方法——
  *   introspection 读出的现状表没有这些，快照也无法序列化它们；
  * - 保留结构字段（name / nullable / length / kind / cascade / implicit / values 等）；
  * - 补充 migrate 特有信息：方言类型字符串、默认值、自增、列序号、注释、索引
@@ -17,8 +18,11 @@
  *   映射与 ts-grm 实际建表行为保持一致，保证「模型建的表 == 目标态 == 现状」自洽。
  *
  * 序列化：本形状是纯数据（无方法、无循环引用），快照直接 JSON（见 src/snapshot.ts）。
+ *
+ * 结构镜像来源：上游 ts-grm 的 `schema_def.ts`（Apache-2.0，原作者陈涛 / Chen Tao）。
+ * @see ../../THIRD_PARTY_NOTICES.md
+ * @see https://github.com/babyfish-ct/ts-grm/blob/fe78eb6c323bf335ff23650a414856eb36bfbce7/packages/sql/src/impl/schema_def.ts
  */
-import type { ColumnDef, ConstraintDef, TableDef } from '../vendor/ts-grm.js';
 
 /** 数据库 schema（一个数据库连接的完整结构） */
 export interface Schema {
@@ -26,12 +30,9 @@ export interface Schema {
   readonly tables: ReadonlyArray<Table>;
 }
 
-/** 表：继承原生 TableDef，去掉模型语义与建表方法，约束/索引为迁移扩展后的形态 */
-export interface Table
-  extends Omit<
-    TableDef,
-    'entity' | 'prop' | 'columns' | 'constraints' | 'toCreationStatements' | 'toDeletionStatements'
-  > {
+/** 表：只保留 migrate 需要的结构字段（上游 TableDef 的结构镜像） */
+export interface Table {
+  readonly name: string;
   readonly columns: ReadonlyArray<Column>;
   readonly constraints: ReadonlyArray<Constraint>;
   /** migrate 扩展：索引。ts-grm 模型无此概念，来源：补充声明 / introspection */
@@ -41,14 +42,15 @@ export interface Table
 }
 
 /**
- * 列：继承原生 ColumnDef，去掉模型引用与 ScalarType 类型，type 用方言原生字符串。
- * precision / scale 一并去掉：该信息已编码进方言类型字符串（如 "numeric(10,2)"），
- * migrate 的 IR 不重复承载，避免两处表达同一事实而漂移。
+ * 列：上游 ColumnDef 的结构镜像，去掉模型引用与 ScalarType 类型，type 用方言原生字符串。
+ * precision / scale 一并去掉：该信息已编码进方言类型字符串（如 "numeric(10,2)"）。
  */
-export interface Column
-  extends Omit<ColumnDef, 'declaringTable' | 'prop' | 'type' | 'when' | 'precision' | 'scale'> {
+export interface Column {
+  readonly name: string;
   /** 方言原生类型，如 "bigint" / "text" / "varchar(50)" / "numeric(10,2)" */
   readonly type: string;
+  readonly nullable: boolean;
+  readonly length: number | undefined;
   /** 默认值表达式原文（introspection 读到什么存什么，如 "nextval('t_id_seq'::regclass)"） */
   readonly default: string | undefined;
   /** 是否自增（identity / serial）——方言差异：PG 靠 default 或 attidentity，MySQL 靠 extra */
@@ -79,32 +81,30 @@ export type Constraint =
   | ForeignKeyConstraint
   | CheckConstraint;
 
-/** 主键：继承原生 PRIMARY_KEY 定义（注意：原生 kind 是 "PRIMARY_KEY" | "INDEX" 联合），列改为名字集合 */
-export interface PrimaryKeyConstraint
-  extends Omit<
-    Extract<ConstraintDef, { readonly kind: 'PRIMARY_KEY' | 'INDEX' }>,
-    'kind' | 'columns'
-  > {
+/** 主键：列改为名字集合 */
+export interface PrimaryKeyConstraint {
   readonly kind: 'PRIMARY_KEY';
   readonly name: string | undefined;
   readonly columns: ReadonlyArray<string>;
+  readonly implicit: 'MIDDLE_TABLE' | undefined;
 }
 
-/** 唯一约束：继承原生 UNIQUE 定义，列改为名字集合 */
-export interface UniqueConstraint
-  extends Omit<Extract<ConstraintDef, { readonly kind: 'UNIQUE' }>, 'columns'> {
+/** 唯一约束：列改为名字集合 */
+export interface UniqueConstraint {
+  readonly kind: 'UNIQUE';
   readonly name: string | undefined;
   readonly columns: ReadonlyArray<string>;
+  readonly implicit: 'ASSOCIATION' | 'MIDDLE_ENTITY' | undefined;
 }
 
 export type OnDelete = 'NO_ACTION' | 'RESTRICT' | 'CASCADE' | 'SET_NULL' | 'SET_DEFAULT';
 
-/** 外键：继承原生 FOREIGN_KEY 定义（含 cascade / implicit），引用目标改为表名 + 列名 */
-export interface ForeignKeyConstraint
-  extends Omit<
-    Extract<ConstraintDef, { readonly kind: 'FOREIGN_KEY' }>,
-    'columns' | 'referencedColumns'
-  > {
+/** ts-grm 的 ORM 级联语义（上游 CascadeType 的结构镜像） */
+export type CascadeType = 'NONE' | 'SET_NULL' | 'DELETE' | 'GRM_DELETE' | 'GRM_SET_NULL';
+
+/** 外键：引用目标改为表名 + 列名 */
+export interface ForeignKeyConstraint {
+  readonly kind: 'FOREIGN_KEY';
   readonly name: string | undefined;
   /** 本表列 */
   readonly columns: ReadonlyArray<string>;
@@ -116,16 +116,21 @@ export interface ForeignKeyConstraint
   readonly onDelete: OnDelete;
   /** PG 特有：延迟约束（模型侧无来源，introspection 读 condeferrable） */
   readonly deferrable: boolean;
+  /** 上游的 ORM 级联语义（introspection 由 ON DELETE 反推） */
+  readonly cascade: CascadeType;
+  readonly implicit: 'INHERITANCE' | undefined;
 }
 
-/** 检查约束：继承原生 CHECK 定义（column+values 保留），expression 供 DDL 直接使用 */
-export interface CheckConstraint
-  extends Omit<Extract<ConstraintDef, { readonly kind: 'CHECK' }>, 'column'> {
+/** 检查约束：expression 供 DDL 直接使用 */
+export interface CheckConstraint {
+  readonly kind: 'CHECK';
   readonly name: string | undefined;
+  readonly values: ReadonlyArray<string | number>;
   /** 条件表达式原文（如 `"TYPE" in ('Book', 'PaperBook')`） */
   readonly expression: string;
   /** 按方言规范化后的比较形式；expression 仍是可执行的 SQL。 */
   readonly comparisonExpression?: string;
+  readonly implicit: 'POLYMORPHISM' | undefined;
 }
 
 export interface Index {

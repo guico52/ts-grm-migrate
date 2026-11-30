@@ -1,5 +1,5 @@
 /** schema 适配、introspect 和 SQL 生成共用的 MySQL 基础工具。 */
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../support/sha256.js';
 
 export function quoteMysqlIdentifier(name: string): string {
   return `\`${name.replaceAll('`', '``')}\``;
@@ -25,9 +25,7 @@ export function normalizeMysqlType(type: string): string {
 
 /** MySQL 标识符最长 64 个字符；用后缀区分被截断的长名称。 */
 export function mysqlName(name: string): string {
-  return name.length <= 64
-    ? name
-    : `${name.slice(0, 47)}_${createHash('sha256').update(name).digest('hex').slice(0, 16)}`;
+  return name.length <= 64 ? name : `${name.slice(0, 47)}_${sha256Hex(name).slice(0, 16)}`;
 }
 
 /** 对表达式分词，不改写引号内的数据和标识符内容。 */
