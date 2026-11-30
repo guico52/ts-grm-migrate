@@ -20,6 +20,17 @@ database → introspector → Schema → differ → DDL generator → executor
 
 ts-grm 的模型注册表是进程级单例。CLI 在独立进程中加载模型，程序化使用时应避免在同一进程中混用互不相关的模型集合。`loadModelFiles` 在遍历前解析真实路径，对重复文件及目录循环去重，再通过 file URL 导入。vendor 适配器中的 `registeredEntityManager` 只读取注册模型，不再触发上游文件扫描；空路径调用的类型放宽已在支持范围的 peer 两端验证，保留仅通过模块副作用注册的模型。
 
+## 框架无关的 DDL 入口
+
+`src/ddl-entry.ts` 是 `ts-grm-migrate/ddl` 子路径唯一的公开入口，重新导出纯 `Schema` / `Diff` 类型、`SchemaDiffer`、五个方言生成器和共享 SQL 工具。它的运行时 import 图不得出现 `node:*`、`@ts-grm/*` 或 `proper-lockfile`；`tests/ddl-isolation.test.ts` 会同时校验源码与构建产物。
+
+两条实现约束保证这个边界真实成立：
+
+- `src/schema/model.ts` 与 `src/diff/types.ts` 使用结构镜像类型，而不是继承上游 `TableDef` / `ColumnDef`，因此生成的 `.d.mts` 不会引用 `@ts-grm/core`。
+- `src/support/sha256.ts` 用纯 JS 提供 SHA-256 与 UTF-8 字节长度，不依赖 `node:crypto` 或 `Buffer`，且必须与 Node 摘要逐字节一致：MySQL（64）与 SQL Server（128）的超长标识符截断依赖它生成稳定名称，换哈希会让已有数据库与生成的 DDL 对不上。
+
+主入口（`src/index.ts`）仍然重新导出同一批生成器，程序化调用方不受影响。
+
 ## 差分规则
 
 数据库现状和模型目标都转成 `Schema` 后，由 `src/differ.ts` 比较。列按名字匹配；约束和索引按内容匹配，因为数据库或 ts-grm 生成的名字不一定稳定；列顺序不参与比较。

@@ -24,7 +24,7 @@
 **Alpha，已发布到 [npm](https://www.npmjs.com/package/ts-grm-migrate)。** 首版为 `0.1.0-alpha.0`；
 仅承诺下表列出的验证范围，不保证任意数据库结构或历史版本兼容。
 运行环境与当前 ts-grm 工具链一致：Node `>=24.11.0`、ESM。
-开发使用 Yarn 4.1.0、TypeScript 7、tsdown、Biome 与 Vitest 4。
+开发使用 Yarn 4.1.0、TypeScript 7、tsdown、Biome 与 Vitest 4。仓库脚本全部是 TypeScript，由 Node 原生类型擦除直接执行，无需 `tsx` 或 `ts-node`。
 
 在使用者项目中安装。以下命令对应下方的 PostgreSQL 快速开始示例：
 
@@ -33,7 +33,7 @@ npm install @ts-grm/core@0.0.13 @ts-grm/sql@0.0.13 pg
 npm install -D ts-grm-migrate@next
 ```
 
-- core/sql 是 peerDependencies，请使用**相同版本**；当前支持 `>=0.0.9 <0.0.14`。
+- core/sql 是 **optional** peerDependencies：主入口与 CLI 需要宿主安装，`ts-grm-migrate/ddl` 不需要。使用时要保持**相同版本**；当前支持 `>=0.0.9 <0.0.14`。
   这是已验证范围，不自动承诺未来版本；验证方法见 [兼容性](compatibility.md)。
 - 数据库驱动按需安装，完整列表见下方支持表。
 - `@next` 跟随预发布版本；需要固定版本时请写明版本号，例如 `ts-grm-migrate@0.1.0-alpha.9`。
@@ -223,6 +223,59 @@ migrate 侧无需任何配置：适配器会探测补丁并接管这两个属性
 数据库 catalog 里的写法与模型侧不同（PostgreSQL 会补 `'active'::character varying` 之类的 cast，
 SQL Server 会给表达式套括号、给字符串加 `N` 前缀，MySQL 会给数值默认值也加引号）。
 差分只移除与目标类型兼容的整个字面量 cast，并归一外层括号及方言专属前缀。文本数字保持文本语义，数值比较不损失浮点精度，表达式内部 cast 保留。无法证明等价时仍报告差异。元数据 getter 读取失败会中止迁移，不会被解释成删除属性。
+
+## 框架无关的 DDL（`ts-grm-migrate/ddl`）
+
+DDL 层可以单独导入：不连数据库、不加载模型、不读写迁移文件或历史表，也不加进程锁；运行时模块图与类型声明都不依赖 `node:*` 或 `@ts-grm/*`。适用于表结构来自运行时元数据的场景（多租户、低代码平台），或在浏览器 / Worker / Deno / Bun 里生成 DDL。
+
+```ts
+import { PostgresDdlGenerator, SchemaDiffer, emptySchema } from "ts-grm-migrate/ddl";
+import type { Column, Schema } from "ts-grm-migrate/ddl";
+
+const id: Column = {
+  name: "ID",
+  type: "integer",       // 目标方言的物理类型
+  nullable: false,
+  length: undefined,
+  default: undefined,
+  autoIncrement: true,
+  autoIncrementManaged: true,
+  ordinal: 1,
+  comment: undefined,
+};
+
+const target: Schema = {
+  tables: [
+    {
+      name: "USER",
+      columns: [id],
+      constraints: [
+        { kind: "PRIMARY_KEY", name: undefined, columns: ["ID"], implicit: undefined },
+      ],
+      indexes: [],
+    },
+  ],
+};
+
+// 从空库建表
+const createSql = new PostgresDdlGenerator().createStatements(target);
+
+// 或对比两份结构，只渲染变更
+const diff = new SchemaDiffer().diff(emptySchema(), target);
+const alterSql = new PostgresDdlGenerator().statements(diff);
+```
+
+两个调用都是纯函数：同一份 `Schema` 永远产出同一份 SQL。`Schema` 是可 JSON 序列化的纯数据，迁移引擎写出的快照就是同一形状。
+
+注意：
+
+- `type` 是**物理**类型字符串（`varchar(50)`、`timestamptz`、`int`），不是逻辑类型。必须与数据库对该方言的报告一致，否则和 introspect 结果的比较永远不会收敛。
+- `default` 是 SQL 片段（`"'active'"`、`"0"`、`"now()"`）。`""` 表示删除默认值，`undefined` 表示该目标不管理默认值。
+- `autoIncrement: true` 要同时设置 `autoIncrementManaged: true`，否则已有列的自增变化不会参与 diff。
+- 类型声明自包含：使用者不需要安装 `@ts-grm/core` 或 `@ts-grm/sql` 就能通过类型检查并运行。两者都是 optional peer，普通 `npm install ts-grm-migrate` 不会自动拉取。
+- 主入口仍然重新导出全部生成器，现有程序化调用方不受影响。
+
+这个入口**不**读数据库、不加载模型、不对比迁移历史、不写文件；这些仍由主引擎负责。
 
 ## 数据库支持与配置
 

@@ -20,6 +20,17 @@ database → introspector → Schema → differ → DDL generator → executor
 
 The ts-grm model registry is a process-level singleton. The CLI loads models in a separate process; programmatic callers should avoid mixing unrelated model sets in one process. `loadModelFiles` resolves real paths before traversal, deduplicates files and directory cycles, and imports using file URLs. `registeredEntityManager` in the vendor adapter reads registered models without invoking upstream file scanning; its relaxed empty-path call is verified against supported peer endpoints. This retains models registered only through module side effects.
 
+## Framework-agnostic DDL entry
+
+`src/ddl-entry.ts` is the only public entry of the `ts-grm-migrate/ddl` subpath. It re-exports the plain `Schema` / `Diff` types, `SchemaDiffer`, the five dialect generators, and the shared SQL helpers. Its runtime import graph must stay free of `node:*`, `@ts-grm/*`, and `proper-lockfile`; `tests/ddl-isolation.test.ts` enforces this for both source and built output.
+
+Two implementation rules keep that boundary real:
+
+- `src/schema/model.ts` and `src/diff/types.ts` declare structural mirror types instead of extending upstream `TableDef` / `ColumnDef`, so the generated `.d.mts` does not reference `@ts-grm/core`.
+- `src/support/sha256.ts` supplies SHA-256 and UTF-8 byte length without `node:crypto` or `Buffer`. It must stay byte-identical to Node's digest: MySQL (64) and SQL Server (128) identifier truncation derive stable constraint and index names from it, so changing the hash would make existing databases and generated DDL disagree.
+
+The main entry (`src/index.ts`) keeps re-exporting the same generators, so programmatic callers are unaffected.
+
 ## Diff rules
 
 `src/differ.ts` compares database and target models after both are converted to `Schema`. Columns match by name; constraints and indexes match by content because generated names may be unstable; column order is ignored.
