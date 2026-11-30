@@ -170,6 +170,23 @@ describePg('CLI 端到端（真实数据库）', () => {
 
   it('push：破坏性变更被拒绝（非 --force）；--force 后执行', async () => {
     await runCli(['dev', '--name', 'init', '--config', configPath]);
+    // 该用例验证 push 的破坏性确认；自动删表自 alpha.10 起默认关闭，必须显式开启。
+    await writeFile(
+      configPath,
+      `export default ${JSON.stringify(
+        {
+          database: PG_CONFIG,
+          models: ['./tests/model/model.ts'],
+          migrationsDir: path.join(dir, 'migrations'),
+          schema: schemaName,
+          lockPath: path.join(dir, 'migrate.lock'),
+          allowDropTables: true,
+        },
+        null,
+        2,
+      )};\n`,
+      'utf8',
+    );
     await pool.query(`create table "${schemaName}".temp_extra (x int)`);
 
     logs.length = 0;

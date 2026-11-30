@@ -99,7 +99,12 @@ run.sequential('MySQL 端到端迁移', () => {
       executor,
       introspector,
       ddl: new MysqlDdlGenerator(),
-      targetSchema: () => introspector.introspect(),
+      targetSchema: async () => {
+        // 目标态必须只来自业务结构：introspect 会读到 migrate 自己的历史表，
+        // 而 Migrator 把「模型里出现历史表」视为配置错误。
+        const schema = await introspector.introspect();
+        return { tables: schema.tables.filter((table) => table.name !== history.tableName) };
+      },
       migrationsDir: dir,
       lockPath: path.join(dir, 'lock'),
     });

@@ -143,7 +143,11 @@ for (const dialect of ['mssql', 'oracle'] as const) {
         files,
         introspector,
         ddl,
-        targetSchema: () => introspector.introspect(),
+        targetSchema: async () => {
+          // 同 MySQL 用例：目标态必须排除 migrate 自己的历史表。
+          const schema = await introspector.introspect();
+          return { tables: schema.tables.filter((table) => table.name !== history.tableName) };
+        },
         migrationsDir: dir,
         lockPath: path.join(dir, 'lock'),
       });
