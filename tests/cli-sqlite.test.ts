@@ -108,6 +108,43 @@ describe('CLI 端到端（SQLite）', () => {
     },
   );
 
+  it('allowDropTables=true 时 push 生成删表并要求确认，--force 才执行', async () => {
+    // 配置由 `import()` 加载并会被 ESM 缓存，覆盖同一路径不会生效；
+    // 该用例从一开始就使用独立文件名（与 PostgreSQL 端到端用例同理）。
+    const dropConfigPath = path.join(dir, 'drop.config.ts');
+    await writeFile(
+      dropConfigPath,
+      `export default ${JSON.stringify(
+        {
+          dialect: 'sqlite',
+          excludeTables: [],
+          allowDropTables: true,
+          database: { file: dbFile },
+          models: ['./tests/model/model.ts'],
+          migrationsDir: path.join(dir, 'migrations'),
+          lockPath: path.join(dir, 'migrate.lock'),
+        },
+        null,
+        2,
+      )};\n`,
+      'utf8',
+    );
+    expect(await runCli(['push', '--config', dropConfigPath])).toBe(0);
+
+    const db = new Database(dbFile);
+    db.exec('create table temp_extra (x integer)');
+    db.close();
+
+    logs.length = 0;
+    errors.length = 0;
+    expect(await runCli(['push', '--config', dropConfigPath])).toBe(1);
+    expect(errors.join('\n')).toContain('Drop table temp_extra');
+    expect(tables()).toContain('temp_extra');
+
+    expect(await runCli(['push', '--force', '--config', dropConfigPath])).toBe(0);
+    expect(tables()).not.toContain('temp_extra');
+  });
+
   it('真实模型中的排除表不报错，也不会创建，受管理表可正常接管', async () => {
     await writeConfig(undefined, ['BOOK', 'book_tag_*']);
     expect(await runCli(['push', '--config', configPath])).toBe(0);

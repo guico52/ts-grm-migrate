@@ -171,8 +171,11 @@ describePg('CLI 端到端（真实数据库）', () => {
   it('push：破坏性变更被拒绝（非 --force）；--force 后执行', async () => {
     await runCli(['dev', '--name', 'init', '--config', configPath]);
     // 该用例验证 push 的破坏性确认；自动删表自 alpha.10 起默认关闭，必须显式开启。
+    // 配置模块由 `import()` 加载并会被 ESM 缓存，因此不能覆盖同一路径：
+    // 那会返回首次加载的旧配置，allowDropTables 永远读不到。改用独立文件名。
+    const dropConfigPath = path.join(dir, 'drop.config.ts');
     await writeFile(
-      configPath,
+      dropConfigPath,
       `export default ${JSON.stringify(
         {
           database: PG_CONFIG,
@@ -191,14 +194,14 @@ describePg('CLI 端到端（真实数据库）', () => {
 
     logs.length = 0;
     errors.length = 0;
-    const refused = await runCli(['push', '--config', configPath]);
+    const refused = await runCli(['push', '--config', dropConfigPath]);
 
     expect(refused).toBe(1); // 取消后同步没有完成
     expect(errors.join('\n')).toContain('Drop table temp_extra');
     expect(await tables()).toContain('temp_extra'); // 未被执行
 
     logs.length = 0;
-    const forced = await runCli(['push', '--force', '--config', configPath]);
+    const forced = await runCli(['push', '--force', '--config', dropConfigPath]);
 
     expect(forced).toBe(0);
     expect(await tables()).not.toContain('temp_extra');
