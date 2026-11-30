@@ -35,8 +35,8 @@
     "format": "biome format --write .",
     "test:coverage": "vitest run --coverage --exclude tests/manual-postgres.test.ts",
     "check": "biome check . && yarn typecheck && yarn build && yarn test",
-    "test:compat": "node scripts/test-compatibility.mjs",
-    "test:package": "node scripts/test-package.mjs",
+    "test:compat": "node scripts/test-compatibility.ts",
+    "test:package": "node scripts/test-package.ts",
     "prepack": "npm run build",
     "test:postgres-mysql": "bash scripts/test-postgres-mysql.sh"
   },

@@ -9,7 +9,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const version = process.argv[2] ?? '0.0.13';
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Expected a ts-grm version');
 const dir = await mkdtemp(path.join(tmpdir(), 'tgm-package-'));
-function run(command, args, cwd = dir) {
+function run(command: string, args: readonly string[], cwd: string = dir): string {
   return execFileSync(command, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
 try {

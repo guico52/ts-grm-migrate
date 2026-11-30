@@ -9,21 +9,42 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const versions = process.argv.slice(2);
 if (!versions.length || versions.some((v) => !/^\d+\.\d+\.\d+$/.test(v))) {
-  throw new Error('Usage: node scripts/test-compatibility.mjs 0.0.12 0.0.13');
+  throw new Error('Usage: node scripts/test-compatibility.ts 0.0.12 0.0.13');
 }
 const scratch = await mkdtemp(path.join(tmpdir(), 'tgm-compat-'));
-const patchVersion = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'))
+const patchVersion: string = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'))
   .devDependencies['ts-grm-patches'];
-const results = [];
+
+interface Check {
+  readonly passed: boolean;
+  readonly output: string;
+}
+
+interface Result {
+  readonly version: string;
+  readonly patches?: string;
+  readonly sqlCoreDependency?: string;
+  readonly types?: Check;
+  readonly tests?: Check;
+  readonly install?: Check;
+}
+
+const results: Array<Result> = [];
 const env = { ...process.env };
 if (env.COMPAT_DATABASES !== '1') {
   for (const name of ['PG_HOST', 'MYSQL_HOST', 'MSSQL_HOST', 'ORACLE_HOST']) delete env[name];
 }
-function run(cmd, args, cwd) {
+function run(cmd: string, args: readonly string[], cwd: string): Check {
   const r = spawnSync(cmd, args, { cwd, env, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   return { passed: r.status === 0, output: `${r.stdout ?? ''}${r.stderr ?? ''}${r.error ?? ''}` };
 }
 try {
+  // 构建一次：临时目录会复制 dist，供依赖构建产物的测试（CLI / seed / DDL 入口隔离）使用。
+  const built = run('corepack', ['yarn', 'build'], root);
+  if (!built.passed) {
+    console.error(`build failed\n${built.output}`);
+    throw new Error('build failed before compatibility checks');
+  }
   for (const version of versions) {
     const cwd = path.join(scratch, version);
     await mkdir(cwd);
@@ -71,10 +92,10 @@ try {
           'dir',
         );
       } catch (e) {
-        if (e.code !== 'EEXIST') throw e;
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
       }
     }
-    for (const entry of ['src', 'tests', 'tsconfig.json', 'vitest.config.ts']) {
+    for (const entry of ['src', 'tests', 'scripts', 'dist', 'tsconfig.json', 'vitest.config.ts']) {
       await cp(path.join(root, entry), path.join(cwd, entry), { recursive: true });
     }
     if (!patches) {

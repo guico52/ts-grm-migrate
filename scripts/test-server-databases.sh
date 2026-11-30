@@ -55,7 +55,7 @@ export ORACLE_HOST=127.0.0.1 ORACLE_DATABASE=FREEPDB1
 export ORACLE_PORT="$("$runtime" port "$oracle_name" 1521/tcp | sed 's/.*://')"
 export ORACLE_PASSWORD="$test_password"
 if [[ -n "${TS_GRM_TEST_VERSION:-}" ]]; then
-  COMPAT_DATABASES=1 node scripts/test-compatibility.mjs "$TS_GRM_TEST_VERSION"
+  COMPAT_DATABASES=1 node scripts/test-compatibility.ts "$TS_GRM_TEST_VERSION"
 else
   corepack yarn vitest run tests/server-integration.test.ts tests/server-unit.test.ts
 fi
