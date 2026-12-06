@@ -6,13 +6,16 @@ English | [简体中文](docs/zh-CN/CHANGELOG.md)
 
 Release dates use Asia/Shanghai. Versions and feature ownership were verified against npm registry metadata and published packages.
 
-## Unreleased
+## 0.1.0-alpha.11 (2026-11-30)
 
+- Add the `ts-grm-migrate/ddl` subpath: a framework-agnostic DDL layer (plain `Schema`/`Diff` types, `SchemaDiffer`, five dialect generators, shared SQL helpers) whose runtime graph and type declarations import neither `node:*` nor `@ts-grm/*`. Intended for runtime metadata (tenant/low-code schemas) and browsers, Workers, Deno, or Bun. The embedded SHA-256 matches `node:crypto` byte-for-byte, so long-identifier truncation is unchanged.
+- Mark `@ts-grm/core` and `@ts-grm/sql` as **optional** peers: a plain `npm install ts-grm-migrate` no longer pulls the ORM into the dependency tree. The main entry and CLI still require the host to install them; `ts-grm-migrate/ddl` does not.
 - Add GitHub Actions CI: `check` and isolated DDL packaging on Node 24.11 and 24.x, peer compatibility and clean package installs at both peer endpoints, and Docker suites for PostgreSQL/MySQL and SQL Server/Oracle. A fixed `CI gate` job is the only required status check; publishing remains manual.
 - Convert every repository script to TypeScript (`scripts/*.ts`), executed directly by Node's native type stripping. There is no `tsx`/`ts-node` dependency and no separate build step for scripts; `tsconfig.json` now type-checks `scripts/` alongside `src/` and `tests/`.
 - Fix `test:compat` to build once and copy `dist/` and `scripts/` into each temporary version directory. Seed, CLI and DDL-entry isolation tests failed there because `dist/` was missing.
-- Add the `ts-grm-migrate/ddl` subpath: a framework-agnostic DDL layer (plain `Schema`/`Diff` types, `SchemaDiffer`, five dialect generators, shared SQL helpers) whose runtime graph and type declarations import neither `node:*` nor `@ts-grm/*`. Intended for runtime metadata (tenant/low-code schemas) and browsers, Workers, Deno, or Bun. The embedded SHA-256 matches `node:crypto` byte-for-byte, so long-identifier truncation is unchanged.
-- Mark `@ts-grm/core` and `@ts-grm/sql` as **optional** peers: a plain `npm install ts-grm-migrate` no longer pulls the ORM into the dependency tree. The main entry and CLI still require the host to install them; `ts-grm-migrate/ddl` does not.
+
+## 0.1.0-alpha.10 (2026-11-28)
+
 - Fix Windows model loading by importing file URLs instead of passing drive-letter paths to the ESM loader. Preserve lazy loading and the shared ts-grm registry; support `.mts`/`.mjs`, skip declarations, and handle URL-sensitive path characters.
 - **Behavior change:** default `allowDropTables` to `false`. Omitting the option now preserves tables absent from models; explicitly set `true` to keep automatic table deletion. Strict drift checks, other DDL operations, baseline validation and existing migration SQL are unchanged.
 

@@ -45,7 +45,7 @@ SQLite cannot read constraint names, making content-based comparison essential. 
 
 `Migrator` filters both the database state and target models before diffing and passes the filtered schemas to DDL generation. Excluded tables can stay in query models; missing tables and structural differences are ignored. The history table is always reserved. Managed tables referencing excluded tables are rejected, and excluded tables referencing managed tables block generated structural changes to those referenced tables. Existing SQL files still execute as written.
 
-Automatic table drops are disabled by default in the next unreleased version and require explicit `allowDropTables: true`. This changes generation rather than comparison: the raw diff still feeds strict drift checks and baseline validation. Retained tables remain in the DDL target context so temporarily removed incoming foreign keys can be restored. Column drops and existing SQL files are unaffected. See [table deletion control](migrations.md#control-automatic-table-deletion).
+Automatic table drops are disabled by default since `0.1.0-alpha.10` and require explicit `allowDropTables: true`. This changes generation rather than comparison: the raw diff still feeds strict drift checks and baseline validation. Retained tables remain in the DDL target context so temporarily removed incoming foreign keys can be restored. Column drops and existing SQL files are unaffected. See [table deletion control](migrations.md#control-automatic-table-deletion).
 
 ## Migrations and recovery
 

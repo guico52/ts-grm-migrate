@@ -6,13 +6,16 @@
 
 发布日期按 Asia/Shanghai 时区记录；版本及功能归属已核对 npm registry 和对应发布包。
 
-## 未发布
+## 0.1.0-alpha.11（2026-11-30）
 
+- 新增 `ts-grm-migrate/ddl` 子路径：框架无关的 DDL 层（纯 `Schema`/`Diff` 类型、`SchemaDiffer`、五个方言生成器、共享 SQL 工具），运行时图与类型声明都不依赖 `node:*` 或 `@ts-grm/*`。适用于运行时元数据（多租户 / 低代码表结构）以及浏览器、Worker、Deno、Bun。内嵌 SHA-256 与 `node:crypto` 逐字节一致，超长标识符截断结果不变。
+- 将 `@ts-grm/core` 与 `@ts-grm/sql` 标记为 **optional** peer：普通 `npm install ts-grm-migrate` 不再把 ORM 拉进依赖树。主入口与 CLI 仍需要宿主安装；`ts-grm-migrate/ddl` 不需要。
 - 新增 GitHub Actions CI：在 Node 24.11 与 24.x 上执行 `check` 与 DDL 隔离安装验证，执行 peer 兼容性检查和两个 peer 端点的干净安装，并用 Docker 运行 PostgreSQL/MySQL 与 SQL Server/Oracle 套件。固定的 `CI gate` 作业是唯一必需的检查；发布仍由维护者手动执行。
 - 仓库脚本全部改为 TypeScript（`scripts/*.ts`），由 Node 原生类型擦除直接执行。不引入 `tsx`/`ts-node`，脚本也没有单独的构建步骤；`tsconfig.json` 现在同时类型检查 `scripts/`、`src/` 与 `tests/`。
 - 修复 `test:compat`：先构建一次，并把 `dist/` 与 `scripts/` 复制进每个临时版本目录。此前 seed、CLI 与 DDL 入口隔离测试因缺少 `dist/` 而失败。
-- 新增 `ts-grm-migrate/ddl` 子路径：框架无关的 DDL 层（纯 `Schema`/`Diff` 类型、`SchemaDiffer`、五个方言生成器、共享 SQL 工具），运行时图与类型声明都不依赖 `node:*` 或 `@ts-grm/*`。适用于运行时元数据（多租户 / 低代码表结构）以及浏览器、Worker、Deno、Bun。内嵌 SHA-256 与 `node:crypto` 逐字节一致，超长标识符截断结果不变。
-- 将 `@ts-grm/core` 与 `@ts-grm/sql` 标记为 **optional** peer：普通 `npm install ts-grm-migrate` 不再把 ORM 拉进依赖树。主入口与 CLI 仍需要宿主安装；`ts-grm-migrate/ddl` 不需要。
+
+## 0.1.0-alpha.10（2026-11-28）
+
 - 修复 Windows 模型加载：通过 file URL 导入，避免盘符路径被 ESM loader 当成协议。保留延迟加载及共享 ts-grm 注册表，支持 `.mts`/`.mjs`、跳过声明文件，并正确处理路径中的 URL 特殊字符。
 - **行为变更**：`allowDropTables` 默认值改为 `false`，省略配置时保留模型中不存在的表；若需继续自动删表，必须显式设为 `true`。严格 drift 检查、其他 DDL、baseline 校验及已有迁移 SQL 的执行行为保持不变。
 

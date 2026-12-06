@@ -44,7 +44,7 @@ excludeTables: [
 
 ## 控制自动删表
 
-本配置从 `0.1.0-alpha.9` 起提供；`baseline` 与模式排除从 `0.1.0-alpha.8` 起提供。已发布的 `0.1.0-alpha.9` 默认值为 `true`，下一未发布版本改为 `false`。升级后若需保留自动删表行为，请显式设置 `allowDropTables: true`。
+本配置从 `0.1.0-alpha.9` 起提供；`baseline` 与模式排除从 `0.1.0-alpha.8` 起提供。`0.1.0-alpha.10` 起默认值为 `false`；`0.1.0-alpha.9` 的默认值为 `true`。升级后若需保留自动删表行为，请显式设置 `allowDropTables: true`。
 
 ```ts
 export default defineConfig({
@@ -54,7 +54,7 @@ export default defineConfig({
 });
 ```
 
-`allowDropTables` 为布尔值，下一未发布版本起默认 `false`，只有显式设为 `true` 才允许自动删表。省略或设为 `false` 时，`dev`（含 `--create-only`）和 `push`（含 `--dry-run`）会从生成的 SQL 及破坏性确认列表中移除删表操作。建表、加列、删列、约束与索引变更仍然有效，`--force` 不会覆盖该设置。直接构造 `Migrator` 时也可传入同名选项。
+`allowDropTables` 为布尔值，`0.1.0-alpha.10` 起默认 `false`，只有显式设为 `true` 才允许自动删表。省略或设为 `false` 时，`dev`（含 `--create-only`）和 `push`（含 `--dry-run`）会从生成的 SQL 及破坏性确认列表中移除删表操作。建表、加列、删列、约束与索引变更仍然有效，`--force` 不会覆盖该设置。直接构造 `Migrator` 时也可传入同名选项。
 
 该配置控制 DDL 生成，不改变管理范围。`check` 及应用后的 drift 检查仍会报告未被排除但模型中不存在的表；这些差异保留时 `push` 返回 1。仅有删表差异时，`dev` 报告差异，不生成空迁移。`baseline` 仍要求受管理结构与模型一致，不会自动把多余表纳入基线。如果希望这些表完全不参与管理，请使用 `excludeTables`。
 

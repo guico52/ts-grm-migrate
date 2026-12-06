@@ -33,7 +33,7 @@ npm install -D ts-grm-migrate@next
 
 - `@ts-grm/core` and `@ts-grm/sql` are **optional** peer dependencies: the main entry and CLI require the host to install them, while `ts-grm-migrate/ddl` does not. When used, both must share the **same version**. The verified range is `>=0.0.9 <0.0.14`; see [compatibility](docs/compatibility.md) before changing it.
 - Install only the database driver you need; the supported drivers are listed below.
-- `@next` follows prereleases. Pin an exact version when reproducibility matters, for example `ts-grm-migrate@0.1.0-alpha.9`.
+- `@next` follows prereleases. Pin an exact version when reproducibility matters, for example `ts-grm-migrate@0.1.0-alpha.11`.
 - Run the installed CLI with `npx tgm`, or use `tgm` / `ts-grm-migrate` through your package manager.
 
 In a workspace with non-hoisted dependencies (for example a Bun installation), npm's workspace lookup may miss the child's local CLI or select a different version installed at the root. From the child project, use:
@@ -75,7 +75,7 @@ npx tgm status           # Inspect applied and pending migrations
 
 ### Adopt an existing database
 
-`baseline` and `excludeTables` require `0.1.0-alpha.8` or newer; the `allowDropTables` option requires `0.1.0-alpha.9` or newer.
+`baseline` and `excludeTables` require `0.1.0-alpha.8` or newer; the `allowDropTables` option requires `0.1.0-alpha.9` or newer and defaults to `false` since `0.1.0-alpha.10`.
 
 Keep all application query models and exclude tables whose structure is maintained elsewhere:
 
@@ -100,7 +100,7 @@ npx tgm baseline -n initial        # Generate initial SQL and record it as alrea
 - **`dialect`:** `postgres`, `sqlite`, `mysql`, `mssql`, or `oracle`; defaults to `postgres`. It selects the driver, schema introspection, SQL generation, and execution. See the support table below.
 - **`database` (required):** connection settings; fields depend on the dialect.
 - **`models` (required):** model files or directories relative to the project root, starting with `./` or `../`. Files use `.ts`, `.mts`, `.js` or `.mjs`; declaration files are skipped. They must be ESM: declare `"type": "module"`, use `.mts`/`.mjs`, or point to compiled ESM `.js` files. tgm converts file paths to `file:` URLs internally, including Windows drive and UNC paths; keep configuration entries as relative filesystem paths.
-- `allowDropTables`: allow automatic table deletion; defaults to `false` in the next unreleased version. Set `true` to enable table drops; otherwise omit `DROP_TABLE` from generated migrations and `push` SQL. Strict drift checks, column changes and existing migration SQL are unchanged; see [table deletion control](docs/migrations.md#control-automatic-table-deletion).
+- `allowDropTables`: allow automatic table deletion; defaults to `false` since `0.1.0-alpha.10`. Set `true` to enable table drops; otherwise omit `DROP_TABLE` from generated migrations and `push` SQL. Strict drift checks, column changes and existing migration SQL are unchanged; see [table deletion control](docs/migrations.md#control-automatic-table-deletion).
 - `excludeTables`: optional `(string | RegExp)[]` matched against physical table names; strings use glob, RegExp uses JavaScript semantics without `g`/`y` flags. Excluded tables can remain in query models.
 - `language`: project default for CLI output, `en` or `zh-CN`; defaults to `en`. `--lang` overrides it for one command.
 - `migrationsDir`: migration file directory; defaults to `./src/ts-grm`.
@@ -209,6 +209,8 @@ Per-dialect rendering:
 Catalog forms differ from what the model writes: PostgreSQL adds type casts (`'active'::character varying`), SQL Server wraps expressions in parentheses and prefixes unicode literals with `N`, and MySQL quotes numeric defaults. The differ normalizes whole-literal casts compatible with the target type, catalog parentheses, and dialect-specific prefixes. Textual digits remain text, numbers are compared without floating-point precision loss, and casts inside expressions are preserved. Unproven expression equivalence may still appear as a difference. Metadata getter failures abort migration rather than requesting deletion.
 
 ## Framework-agnostic DDL (`ts-grm-migrate/ddl`)
+
+Available since `0.1.0-alpha.11`.
 
 The DDL layer can be imported on its own. It opens no database connection, loads no models, and reads or writes no migration files, history, or process locks. Neither its runtime graph nor its type declarations import `node:*` or `@ts-grm/*`. Use it when table structure comes from runtime metadata (tenant schemas, low-code platforms) or when DDL must be generated in a browser, Worker, Deno, or Bun process.
 
@@ -375,9 +377,9 @@ export const SYS_USER = model("SysUser", "id", class {
 }, (ctx) => ctx.table("sys_user"));
 ```
 
-### Windows model loading (next release)
+### Windows model loading
 
-The next unreleased version fixes `ERR_UNSUPPORTED_ESM_URL_SCHEME` / `Received protocol 'f:'` when loading models from a Windows drive. Published `0.1.0-alpha.9` does not contain this fix. Keep filesystem paths relative to the CLI working directory:
+Since `0.1.0-alpha.10`, tgm fixes `ERR_UNSUPPORTED_ESM_URL_SCHEME` / `Received protocol 'f:'` when loading models from a Windows drive. `0.1.0-alpha.9` and earlier do not contain this fix. Keep filesystem paths relative to the CLI working directory:
 
 ```ts
 models: ["./src/models"]

@@ -25,10 +25,14 @@ The migrator reads the internal `tableDefs` of objects returned by ts-grm. These
 
 ## Model-loading compatibility
 
-In the next unreleased version, tgm imports model files through `pathToFileURL` and asks the shared ts-grm `EntityManager` to read already registered models without scanning model paths again. This avoids the upstream absolute-path import on Windows and preserves registration side effects even for models not exported by their module. The adaptation is isolated in `registeredEntityManager` in `src/vendor/ts-grm.ts`; revalidate it when changing the peer range.
+Since `0.1.0-alpha.10`, tgm imports model files through `pathToFileURL` and asks the shared ts-grm `EntityManager` to read already registered models without scanning model paths again. This avoids the upstream absolute-path import on Windows and preserves registration side effects even for models not exported by their module. The adaptation is isolated in `registeredEntityManager` in `src/vendor/ts-grm.ts`; revalidate it when changing the peer range.
 
 Clean package installation and native model-loading checks passed with ts-grm `0.0.9` and `0.0.13` on Linux. `tests/model-loader.test.ts` checks Windows drive and UNC URL conversion, native imports under paths containing spaces/Unicode/URL-sensitive characters, `.mts`/`.mjs`, declaration-file exclusion and duplicate traversal. This is not a Windows-host end-to-end result. Before claiming that coverage, run `corepack yarn check` and the clean package tests on Windows with the intended Node and database driver versions.
 
 ## Optional column patches
 
 `ts-grm-patches@0.1.0` supports only ts-grm `>=0.0.13 <0.0.14`. This does not narrow the migrator's base peer range. The compatibility script installs the companion in the isolated environment at `0.0.13`, sharing that environment's ORM instance. Earlier versions run base tests without companion-only fixtures; the JSON report states whether patches were tested. The `0.0.13` clean package test also verifies companion installation, `--create-only`, deployment, and `check`.
+
+## Framework-agnostic DDL entry
+
+`ts-grm-migrate/ddl` is available since `0.1.0-alpha.11`. It does not load models, connect to a database, or import `@ts-grm/*`, so the ORM peer range above does not apply to it; its `Schema` and `Diff` declarations are self-contained. The entry is verified by `tests/ddl-isolation.test.ts` (source and built declaration graphs) and `yarn test:ddl-package` (plain install without the ORM, browser-target bundling, and Bun execution). Browser, Web Worker, and Deno execution are not part of CI.

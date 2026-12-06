@@ -44,7 +44,7 @@ Exclusions do not rewrite existing SQL. `deploy` still executes migration files,
 
 ## Control automatic table deletion
 
-Available since `0.1.0-alpha.9`; `baseline` and pattern-based exclusions are available since `0.1.0-alpha.8`. Published `0.1.0-alpha.9` defaults to `true`; the next unreleased version changes the default to `false`. To retain automatic table deletion after upgrading, explicitly configure `allowDropTables: true`.
+Available since `0.1.0-alpha.9`; `baseline` and pattern-based exclusions are available since `0.1.0-alpha.8`. The default is `false` since `0.1.0-alpha.10`; `0.1.0-alpha.9` defaulted to `true`. To retain automatic table deletion after upgrading, explicitly configure `allowDropTables: true`.
 
 ```ts
 export default defineConfig({
@@ -54,7 +54,7 @@ export default defineConfig({
 });
 ```
 
-`allowDropTables` is a boolean and defaults to `false` in the next unreleased version. Only explicit `true` enables automatic table drops. When omitted or `false`, `dev` (including `--create-only`) and `push` (including `--dry-run`) omit table drops from both generated SQL and destructive-change confirmations. Other operations, including creating tables, adding/dropping columns, and changing constraints/indexes, remain enabled. `--force` does not override this setting. Programmatic callers can pass the same option to `Migrator`.
+`allowDropTables` is a boolean and defaults to `false` since `0.1.0-alpha.10`. Only explicit `true` enables automatic table drops. When omitted or `false`, `dev` (including `--create-only`) and `push` (including `--dry-run`) omit table drops from both generated SQL and destructive-change confirmations. Other operations, including creating tables, adding/dropping columns, and changing constraints/indexes, remain enabled. `--force` does not override this setting. Programmatic callers can pass the same option to `Migrator`.
 
 This controls DDL generation, not management scope. `check` and post-application drift checks still report non-excluded tables absent from models. `push` exits with 1 if those differences remain; `dev` reports remaining differences and writes no empty migration when the only changes would be table drops. `baseline` still requires matching managed structures and will not silently include extra tables. Use `excludeTables` instead when those tables should be completely outside tgm's scope.
 
