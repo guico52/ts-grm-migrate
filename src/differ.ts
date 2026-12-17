@@ -160,6 +160,9 @@ export class SchemaDiffer implements Differ {
       to.autoIncrementManaged === true && to.autoIncrement && from.autoIncrement;
     const change: Extract<ColumnChange, { readonly kind: 'ALTER_COLUMN' }> = {
       kind: 'ALTER_COLUMN',
+      ...(to.comment !== undefined && to.comment !== (from.comment ?? '')
+        ? { comment: to.comment }
+        : {}),
       column: to.name,
       type: from.type !== to.type ? to.type : undefined,
       nullable: from.nullable !== to.nullable ? to.nullable : undefined,
@@ -179,6 +182,7 @@ export class SchemaDiffer implements Differ {
       autoIncrement: autoIncrementChanged ? to.autoIncrement : undefined,
     };
     const changed =
+      change.comment !== undefined ||
       change.type != null ||
       change.nullable != null ||
       change.default != null ||
@@ -223,7 +227,13 @@ export class SchemaDiffer implements Differ {
         diagnostic('structure_index', unsupported.unsupported),
       );
     const changes: Array<IndexChange> = [];
-    const managedFrom = from.indexes.filter((index) => !index.implicit);
+    const managedFrom = from.indexes.filter(
+      (index) =>
+        !index.implicit &&
+        (!to.managedIndexNames ||
+          to.managedIndexNames.includes(index.name) ||
+          from.managedIndexNames?.includes(index.name)),
+    );
     const key = (index: Index, table: Table) =>
       indexKey(
         index,

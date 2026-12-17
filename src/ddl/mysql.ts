@@ -147,6 +147,7 @@ export class MysqlDdlGenerator implements DdlGenerator {
           const next: Column = {
             ...previous,
             type: col.type ?? previous.type,
+            comment: col.comment ?? previous.comment,
             nullable: col.nullable ?? previous.nullable,
             default:
               col.default === undefined

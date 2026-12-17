@@ -2,8 +2,7 @@ import type { DdlContext, DdlGenerator, DdlGeneratorOptions } from '../ddl.js';
 import { columnSql, createTableSql, indexSql, quoteIdentifier } from '../ddl.js';
 import { diagnostic } from '../diagnostics/error.js';
 /** SQLite 支持普通的 CREATE TABLE、ADD COLUMN 和独立索引。
- * 需要重建表的列/约束变更会明确报错，直到能安全保留数据、
- * 外键、索引和触发器为止。
+ * 重建表必须由执行器检查实时对象、恢复索引并核验外键。
  */
 import type { AlterTable, ColumnChange, Diff, IndexChange } from '../diff/types.js';
 import type { Dialect } from '../introspector.js';
@@ -46,7 +45,7 @@ export class SqliteDdlGenerator implements DdlGenerator {
           // @see https://www.sqlite.org/lang_droptable.html
           break;
         case 'ALTER_TABLE':
-          sql.push(...this._alterTable(change));
+          sql.push(...this._alterTable(change, context));
           break;
       }
     }
@@ -98,14 +97,14 @@ export class SqliteDdlGenerator implements DdlGenerator {
     );
   }
 
-  private _alterTable(change: AlterTable): ReadonlyArray<string> {
+  private _alterTable(change: AlterTable, context?: DdlContext): ReadonlyArray<string> {
     // 索引变更：SQLite 独立支持，无需重建
     const sql: Array<string> = [...this._indexChanges(q(change.table), change.indexes)];
 
     const needRebuild =
       change.columns.some((c) => c.kind !== 'ADD_COLUMN') || change.constraints.length > 0;
     if (needRebuild) {
-      sql.push(...this._rebuildTable(change.table));
+      return this._rebuildTable(change, context);
     } else {
       for (const col of change.columns) {
         if (col.kind === 'ADD_COLUMN') {
@@ -134,20 +133,41 @@ export class SqliteDdlGenerator implements DdlGenerator {
         ];
   }
 
-  /**
-   * 重建表路径：SQLite 无法原地 drop column / 改类型 / 改约束，官方做法是
-   * 「建新表 → 搬数据 → 换名」。但正确的重建还要同时处理三件目前无法安全完成的事：
-   *
-   * 1. **外部外键要重定向**。引用该表的其他表，会因 `alter table rename` 被 SQLite
-   *    一并改成指向临时表，换名后需要逐个改回；
-   * 2. **索引与触发器会随旧表消失**，需按目标态重建 —— 而索引在模型侧无来源；
-   * 3. **可搬迁的列是目标与现状的交集**，需要现状信息，而 DDL 生成器只有目标态。
-   *
-   * 在这三件事设计清楚之前，这里**显式报错**，而不是生成会丢数据的语句 ——
-   * 后者只会在真实库里安静地把表清空。这是刻意的取舍，不是遗漏。
-   */
-  private _rebuildTable(tableName: string): ReadonlyArray<string> {
-    throw diagnostic('ddl_sqlite_3', tableName);
+  // @see https://www.sqlite.org/lang_altertable.html#making_other_kinds_of_table_schema_changes
+  private _rebuildTable(change: AlterTable, context?: DdlContext): readonly string[] {
+    const name = change.table;
+    const from = context?.from.tables.find((t) => t.name === name);
+    const to = context?.to.tables.find((t) => t.name === name);
+    if (!from || !to) throw diagnostic('ddl_sqlite_3', name);
+    const common = to.columns.filter((c) => from.columns.some((x) => x.name === c.name));
+    if (
+      !common.length ||
+      from.columns.some((c) => c.autoIncrement) ||
+      to.columns.some((c) => c.autoIncrement) ||
+      from.indexes.some((i) => i.unsupported)
+    )
+      throw diagnostic('flow_ddl_sqlite_1', name);
+    const temp = `__tgm_rebuild_${name}`;
+    const cols = common.map((c) => q(c.name)).join(', ');
+    const columns = to.columns.map((c) => {
+      const old = from.columns.find((x) => x.name === c.name);
+      return { ...c, default: c.default ?? old?.default };
+    });
+    const marker = JSON.stringify({
+      name,
+      source: from,
+      managed: [
+        ...to.indexes.map((i) => i.name),
+        ...change.indexes.filter((i) => i.kind === 'DROP_INDEX').map((i) => i.index.name),
+      ],
+    });
+    return [
+      `-- tgm:sqlite-rebuild ${marker}\n${createTableSql({ ...to, name: temp, columns }, 'sqlite')}`,
+      `insert into ${q(temp)} (${cols}) select ${cols} from ${q(name)}`,
+      `drop table ${q(name)}`,
+      `alter table ${q(temp)} rename to ${q(name)}`,
+      ...to.indexes.map((i) => indexSql(name, i)),
+    ];
   }
 
   private _indexChanges(table: string, indexes: ReadonlyArray<IndexChange>): ReadonlyArray<string> {

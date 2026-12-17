@@ -80,6 +80,10 @@ export class PostgresDdlGenerator implements DdlGenerator {
           if (next) addFk(table.name, next, target!.constraints.indexOf(next) + 1);
         }
       }
+    const comment = (table: string, column: string, value: string) =>
+      body.push(
+        `comment on column ${q(table)}.${q(column)} is ${value ? `'${value.replaceAll("'", "''")}'` : 'null'}`,
+      );
     for (const change of diff.changes) {
       if (change.kind === 'CREATE_TABLE') {
         body.push(
@@ -92,6 +96,8 @@ export class PostgresDdlGenerator implements DdlGenerator {
             'postgres',
           ),
         );
+        for (const col of change.table.columns)
+          if (col.comment) comment(change.table.name, col.name, col.comment);
         change.table.constraints.forEach((c, i) => {
           if (c.kind === 'FOREIGN_KEY') addFk(change.table.name, c, i + 1);
         });
@@ -105,7 +111,13 @@ export class PostgresDdlGenerator implements DdlGenerator {
           );
         drops.push(`drop table ${q(change.table)}`);
       } else {
-        for (const col of change.columns) body.push(...this._columnChange(q(change.table), col));
+        for (const col of change.columns) {
+          body.push(...this._columnChange(q(change.table), col));
+          if (col.kind === 'ADD_COLUMN' && col.column.comment)
+            comment(change.table, col.column.name, col.column.comment);
+          if (col.kind === 'ALTER_COLUMN' && col.comment !== undefined)
+            comment(change.table, col.column, col.comment);
+        }
         change.constraints.forEach((con, i) => {
           const target = context?.to.tables.find((t) => t.name === change.table);
           const targetIndex = target?.constraints.indexOf(con.constraint) ?? -1;

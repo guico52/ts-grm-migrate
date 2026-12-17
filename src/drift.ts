@@ -102,6 +102,7 @@ function describeAlter(alter: AlterTable, zh: boolean): Array<SchemaDrift> {
                 : `default should be ${column.default}`,
           );
         }
+        if (column.comment !== undefined) parts.push(zh ? '列注释不同' : 'column comment differs');
         if (column.autoIncrement != null) {
           parts.push(
             zh

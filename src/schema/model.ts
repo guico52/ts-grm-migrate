@@ -39,6 +39,7 @@ export interface Table {
   readonly indexes: ReadonlyArray<Index>;
   /** false 表示独立索引不在该目标的管理范围内。 */
   readonly indexesManaged?: boolean;
+  readonly managedIndexNames?: readonly string[];
 }
 
 /**

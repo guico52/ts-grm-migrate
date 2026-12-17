@@ -69,6 +69,10 @@ export function validateSeedConfig(value: unknown): asserts value is SeedConfig 
 }
 
 export interface MigrateConfig {
+  readonly modelNames?: Readonly<Record<string, string>>;
+  /** Additional declarations keyed by physical table and column names. */
+  readonly metadata?: Readonly<Record<string, import('./schema/metadata.js').ModelMetadata>>;
+  readonly renames?: readonly import('./rename.js').Rename[];
   /**
    * 方言，默认 "postgres"。
    *

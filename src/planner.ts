@@ -1,0 +1,123 @@
+import { quoteIdentifier } from './ddl.js';
+import type { DialectName } from './dialect.js';
+import type { Diff } from './diff/types.js';
+import { quoteMysqlIdentifier } from './mysql/sql.js';
+import { ServerSql } from './server/sql.js';
+import type { SqlQueryable } from './sql.js';
+
+export interface Risk {
+  table: string;
+  level: 'review' | 'unknown' | 'blocked' | 'clear';
+  message: string;
+  query?: string;
+  count?: number;
+}
+
+// Compile read-only probes from identifiers and validated numeric bounds only.
+export function planRisks(diff: Diff, dialect: DialectName, schema?: string): Risk[] {
+  const server =
+    dialect === 'mssql' || dialect === 'oracle'
+      ? new ServerSql(dialect, schema ?? (dialect === 'mssql' ? 'dbo' : ''))
+      : undefined;
+  const q = (s: string) =>
+    server
+      ? server.identifier(s)
+      : dialect === 'mysql'
+        ? quoteMysqlIdentifier(s)
+        : quoteIdentifier(s);
+  const table = (name: string) => (server?.schema ? server.table(name) : q(name));
+  const risks: Risk[] = diff.destructive.map((d) => ({
+    table: d.table,
+    level: 'review',
+    message: `${d.kind}: review data loss before execution`,
+  }));
+  const count = dialect === 'mssql' ? 'count_big(*)' : 'count(*)';
+  for (const change of diff.changes) {
+    if (change.kind !== 'ALTER_TABLE') continue;
+    const name = change.table;
+    const t = table(name);
+    const check = (message: string, from: string) =>
+      risks.push({
+        table: name,
+        level: 'unknown',
+        message,
+        query: `select ${count} as violations from ${from}`,
+      });
+    const unique = (columns: readonly string[]) => {
+      const cols = columns.map(q);
+      const where =
+        dialect === 'mssql' ? '' : `where ${cols.map((c) => `${c} is not null`).join(' and ')}`;
+      check(
+        `duplicate groups: ${columns.join(', ')}`,
+        `(select ${cols.join(',')} from ${t} ${where} group by ${cols.join(',')} having ${count}>1) duplicates`,
+      );
+    };
+    for (const c of change.columns) {
+      if (
+        c.kind === 'ADD_COLUMN' &&
+        !c.column.nullable &&
+        !c.column.default &&
+        !c.column.autoIncrement
+      )
+        check(`${c.column.name}: add nullable, backfill in batches, then enforce NOT NULL`, t);
+      if (c.kind !== 'ALTER_COLUMN') continue;
+      if (c.nullable === false)
+        check(`${c.column}: backfill NULLs before NOT NULL`, `${t} where ${q(c.column)} is null`);
+      const limit = c.type?.match(/^(?:n?varchar2?|character varying|char)\s*\((\d+)\)$/i)?.[1];
+      if (limit) {
+        const col = q(c.column);
+        const len =
+          dialect === 'mssql'
+            ? `datalength(${col})`
+            : dialect === 'mysql'
+              ? `char_length(${col})`
+              : `length(${col})`;
+        const bound = Number(limit) * (dialect === 'mssql' && /^n/i.test(c.type!) ? 2 : 1);
+        check(
+          `${c.column}: migrate oversized values before narrowing`,
+          `${t} where ${len} > ${bound}`,
+        );
+      }
+    }
+    for (const item of change.constraints) {
+      if (item.kind !== 'ADD_CONSTRAINT') continue;
+      const c = item.constraint;
+      if (c.kind === 'UNIQUE' || c.kind === 'PRIMARY_KEY') unique(c.columns);
+      if (c.kind === 'FOREIGN_KEY') {
+        const populated = c.columns.map((n) => `src.${q(n)} is not null`).join(' and ');
+        const match = c.columns
+          .map((n, i) => `src.${q(n)}=ref.${q(c.referencedColumns[i]!)}`)
+          .join(' and ');
+        check(
+          `orphan keys to ${c.referencedTable}`,
+          `${t} src where ${populated} and not exists (select 1 from ${table(c.referencedTable)} ref where ${match})`,
+        );
+      }
+    }
+    for (const i of change.indexes)
+      if (i.kind === 'ADD_INDEX') {
+        risks.push({
+          table: name,
+          level: 'review',
+          message: `${i.index.name}: estimate table size and use online index creation or a maintenance window`,
+        });
+        if (i.index.unique && !i.index.predicate) unique(i.index.columns);
+      }
+  }
+  return risks;
+}
+
+export async function inspectRisks(risks: Risk[], db: SqlQueryable) {
+  for (const risk of risks) {
+    if (!risk.query) continue;
+    try {
+      const row = (await db.query(risk.query)).rows[0];
+      const count = Number(row?.violations ?? row?.VIOLATIONS);
+      if (!Number.isSafeInteger(count) || count < 0) continue;
+      risk.count = count;
+      risk.level = count ? 'blocked' : 'clear';
+    } catch {
+      risk.level = 'unknown';
+    }
+  }
+}

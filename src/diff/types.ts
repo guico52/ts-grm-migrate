@@ -52,6 +52,7 @@ export interface DropColumn {
 }
 
 export interface AlterColumn {
+  readonly comment?: string;
   readonly kind: 'ALTER_COLUMN';
   readonly column: string;
   /** 类型变化（null = 不变） */

@@ -94,6 +94,8 @@ function isTable(value: unknown): boolean {
   if (!Array.isArray(constraints) || !constraints.every(isConstraint)) return false;
   if (!Array.isArray(indexes) || !indexes.every(isIndex)) return false;
   if (value.indexesManaged !== undefined && !isBoolean(value.indexesManaged)) return false;
+  if (value.managedIndexNames !== undefined && !isStringArray(value.managedIndexNames))
+    return false;
   return true;
 }
 

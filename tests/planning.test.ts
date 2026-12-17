@@ -1,0 +1,127 @@
+import Database from 'better-sqlite3';
+import { expect, it } from 'vitest';
+import { inspectRisks, planRisks, SchemaDiffer, SqliteDdlGenerator } from '../src/ddl-entry';
+import { SqliteSqlExecutor } from '../src/executor/sqlite';
+import { SqliteIntrospector } from '../src/introspector/sqlite';
+import { toSqlFile } from '../src/migrator';
+import { renameSchema } from '../src/rename';
+import { applyMetadata } from '../src/schema/metadata';
+
+function fixture() {
+  const db = new Database(':memory:');
+  db.exec(`create table parent(id integer primary key, val text, extra text);
+ create table child(pid integer references parent(id) on delete cascade);
+ create index manual on parent(val);
+ insert into parent values (1,'a','x'),(2,'a','y'),(3,null,'z');
+ insert into child values(1);`);
+  const query = new SqliteSqlExecutor(db);
+  return { db, query, read: () => new SqliteIntrospector({ query }).introspect() };
+}
+it('preserves incoming FKs, indexes and rows across rebuilds and rolls back failed copies', async () => {
+  const { db, query, read } = fixture();
+  const from = await read();
+  const alter = (drop: boolean) => ({
+    tables: from.tables.map((t) =>
+      t.name !== 'parent'
+        ? t
+        : {
+            ...t,
+            indexes: [],
+            indexesManaged: false,
+            columns: drop
+              ? t.columns.filter((c) => c.name !== 'extra')
+              : t.columns.map((c) => (c.name === 'val' ? { ...c, nullable: false } : c)),
+          },
+    ),
+  });
+  const execute = (drop: boolean) => {
+    const to = alter(drop);
+    const sql = new SqliteDdlGenerator().statements(new SchemaDiffer('sqlite').diff(from, to), {
+      from,
+      to,
+    });
+    return query.executeStatements([toSqlFile(sql)]);
+  };
+  await expect(execute(false)).rejects.toThrow(/NOT NULL/);
+  expect(db.prepare('select extra from parent where id=1').get()).toEqual({ extra: 'x' });
+  db.exec('create trigger keep after insert on parent begin select 1;end');
+  await expect(execute(true)).rejects.toThrow(/Unsupported/);
+  db.exec('drop trigger keep');
+  await execute(true);
+  expect(db.prepare('select id,val from parent order by id').all()).toEqual([
+    { id: 1, val: 'a' },
+    { id: 2, val: 'a' },
+    { id: 3, val: null },
+  ]);
+  expect(db.prepare('select * from child').all()).toEqual([{ pid: 1 }]);
+  expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
+  expect(db.pragma("index_list('parent')")).toMatchObject([{ name: 'manual' }]);
+  db.close();
+});
+it('handles explicit table and column rename mappings and referenced keys', async () => {
+  const { db, query, read } = fixture();
+  const from = await read();
+  const to = {
+    tables: from.tables.map((t) =>
+      t.name === 'parent'
+        ? {
+            ...t,
+            name: 'people',
+            columns: t.columns.map((c) => (c.name === 'id' ? { ...c, name: 'key' } : c)),
+          }
+        : t,
+    ),
+  };
+  const result = await renameSchema(from, to, 'sqlite', [
+    { from: 'parent', to: 'people' },
+    { table: 'people', from: 'id', to: 'key' },
+  ]);
+  await query.executeStatements(result.sql);
+  expect(new SchemaDiffer('sqlite').diff(await read(), result.from).changes).toEqual([]);
+  expect(db.prepare('select val from people where key=1').get()).toEqual({ val: 'a' });
+  await expect(renameSchema(from, to, 'sqlite', [{ from: 'parent', to: 'child' }])).rejects.toThrow(
+    /Ambiguous/,
+  );
+  db.close();
+});
+it('checks duplicates, NULLs and orphans and keeps checks unknown if inspection fails', async () => {
+  const { db, query, read } = fixture();
+  const from = await read();
+  const to = applyMetadata(from, {
+    database: {},
+    models: [],
+    metadata: {
+      parent: { indexes: [{ name: 'new_unique', unique: true, columns: ['val', 'extra'] }] },
+    },
+  });
+  const diff = new SchemaDiffer('sqlite').diff(from, to);
+  expect(JSON.stringify(diff)).not.toContain('DROP_INDEX');
+  db.exec("pragma foreign_keys=off;insert into child values(99);update parent set extra='same'");
+  const risks = planRisks(diff, 'sqlite');
+  const before = {
+    tables: from.tables.map((t) => ({
+      ...t,
+      constraints: t.constraints.filter((c) => c.kind !== 'FOREIGN_KEY'),
+    })),
+  };
+  const after = {
+    tables: from.tables.map((t) => ({
+      ...t,
+      columns: t.columns.map((c) =>
+        c.name === 'val' ? { ...c, nullable: false, type: 'varchar(1)' } : c,
+      ),
+    })),
+  };
+  risks.push(...planRisks(new SchemaDiffer('sqlite').diff(before, after), 'sqlite'));
+  await inspectRisks(risks, query);
+  expect(risks.filter((r) => r.level === 'blocked').map((r) => r.count)).toEqual([1, 1, 1]);
+  expect(risks.some((r) => r.level === 'clear')).toBe(true);
+  const offline = planRisks(diff, 'sqlite');
+  await inspectRisks(offline, {
+    query: async () => {
+      throw Error('denied');
+    },
+  });
+  expect(offline.some((r) => r.level === 'unknown')).toBe(true);
+  db.close();
+});

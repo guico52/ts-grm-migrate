@@ -82,6 +82,7 @@ export type {
   ResolveOptions,
 } from './migrator.js';
 export { generateMigrationId, MigrationAbortedError, Migrator, toSqlFile } from './migrator.js';
+export { inspectRisks, planRisks, type Risk } from './planner.js';
 export type { Runtime, RuntimeOptions } from './runtime.js';
 export { createRuntime, DEFAULT_LOCK_PATH, DEFAULT_MIGRATIONS_DIR } from './runtime.js';
 export type { SchemaDriver } from './schema/adapter.js';
@@ -122,5 +123,4 @@ export {
   DEFAULT_HISTORY_TABLE,
   FileMigrationStore,
 } from './store.js';
-
 export type { TablePattern } from './table-filter.js';

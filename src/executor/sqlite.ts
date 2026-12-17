@@ -1,3 +1,13 @@
+import { SchemaDiffer } from '../differ.js';
+import { SqliteIntrospector } from '../introspector/sqlite.js';
+import type { Table } from '../schema/model.js';
+
+interface Rebuild {
+  name: string;
+  source: Table;
+  managed: string[];
+}
+
 import { realpath } from 'node:fs/promises';
 import { asError, diagnostic } from '../diagnostics/error.js';
 /**
@@ -59,12 +69,65 @@ export class SqliteSqlExecutor implements SqlExecutor {
     statements: ReadonlyArray<string>,
     complete?: MigrationCompletion,
   ): Promise<void> {
-    this._database.exec('begin');
+    const db = this._database;
+    const rebuilds = statements.flatMap((sql) =>
+      Array.from(
+        sql.matchAll(/^-- tgm:sqlite-rebuild (.+)$/gm),
+        (m) => JSON.parse(m[1]!) as Rebuild,
+      ),
+    );
+    const restoreFk =
+      rebuilds.length > 0 && !!db.prepare('pragma foreign_keys').all()[0]?.foreign_keys;
+    if (restoreFk) db.exec('pragma foreign_keys=off');
     try {
+      await this.transaction(statements, rebuilds, complete);
+    } finally {
+      if (restoreFk) db.exec('pragma foreign_keys=on');
+    }
+  }
+
+  private async transaction(
+    statements: readonly string[],
+    rebuilds: Rebuild[],
+    complete?: MigrationCompletion,
+  ) {
+    const db = this._database;
+    db.exec(rebuilds.length ? 'begin immediate' : 'begin');
+    try {
+      const indexes: string[] = [];
+      for (const { name, source, managed } of rebuilds) {
+        const columns = source.columns.map((c) => c.name);
+        const current = await new SqliteIntrospector({ query: this }).introspect({
+          excludeTables: [new RegExp(`^(?!${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$)`)],
+        });
+        if (new SchemaDiffer('sqlite').diff(current, { tables: [source] }).changes.length)
+          throw diagnostic('flow_executor_sqlite_1', name);
+        const objects = db
+          .prepare("select type,name,sql from sqlite_master where tbl_name=? or type='view'")
+          .all(name);
+        const table = objects.find((o) => o.type === 'table');
+        const actual = db.prepare('select name,hidden from pragma_table_xinfo(?)').all(name);
+        if (
+          !table ||
+          /\b(autoincrement|collate|strict|generated|virtual|deferrable|without|conflict)\b/i.test(
+            String(table.sql),
+          ) ||
+          objects.some((o) => o.type === 'trigger' || o.type === 'view') ||
+          actual.length !== columns.length ||
+          actual.some((c) => c.hidden || !columns.includes(String(c.name)))
+        )
+          throw diagnostic('flow_executor_sqlite_1', name);
+        for (const obj of objects)
+          if (obj.type === 'index' && obj.sql && !managed.includes(String(obj.name)))
+            indexes.push(String(obj.sql));
+      }
       for (const sql of statements) {
         // exec 而非 prepare：迁移文件里往往是整段 SQL 文本（可能含多条语句）
         this._database.exec(sql);
       }
+      for (const sql of indexes) db.exec(sql);
+      if (rebuilds.length && db.prepare('pragma foreign_key_check').all().length)
+        throw diagnostic('flow_executor_sqlite_2');
       await complete?.(this);
       this._database.exec('commit');
     } catch (e) {
