@@ -1,0 +1,224 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { checkpoint, publishCheckpoint } from './checkpoints.js';
+import type { MigrateConfig } from './config.js';
+import { diagnostic } from './diagnostics/error.js';
+import { SchemaDiffer } from './differ.js';
+import { describeDiff } from './drift.js';
+import { acquireProcessLock } from './lock.js';
+import { nextMigrationId, toSqlFile } from './migrator.js';
+import { inspectRisks, planRisks } from './planner.js';
+import { renameSchema } from './rename.js';
+import { replayTarget } from './replay.js';
+import {
+  createRuntime,
+  DEFAULT_LOCK_PATH,
+  DEFAULT_MIGRATIONS_DIR,
+  offlineTools,
+  type Runtime,
+} from './runtime.js';
+import type { Schema } from './schema/model.js';
+import { checksumOf, DEFAULT_HISTORY_TABLE, FileMigrationStore } from './store.js';
+import { createTableMatcher } from './table-filter.js';
+
+export function managed(schema: Schema, config: MigrateConfig): Schema {
+  const excluded = createTableMatcher(config.excludeTables);
+  const tables = schema.tables.filter((t) => !excluded(t.name));
+  for (const t of tables) {
+    if (t.name === DEFAULT_HISTORY_TABLE) throw diagnostic('flow_workflow_1');
+    for (const c of t.constraints)
+      if (c.kind === 'FOREIGN_KEY' && excluded(c.referencedTable))
+        throw diagnostic('flow_workflow_2', t.name, c.referencedTable);
+  }
+  return { tables };
+}
+export async function actual(runtime: Runtime, config: MigrateConfig) {
+  return runtime.introspector.introspect({
+    excludeTables: [...(config.excludeTables ?? []), DEFAULT_HISTORY_TABLE],
+  });
+}
+
+export const workflowCommands = ['verify', 'generate', 'diff', 'history', 'plan', 'create'];
+export async function workflow(
+  command: string,
+  flags: ReadonlyMap<string, true | string>,
+  config: MigrateConfig,
+  cwd: string,
+  log: (s: string) => void,
+) {
+  const dir = path.resolve(cwd, config.migrationsDir ?? DEFAULT_MIGRATIONS_DIR);
+  const dialect = config.dialect ?? 'postgres';
+  const store = new FileMigrationStore(dir, dialect);
+  const differ = new SchemaDiffer(dialect);
+  const compare = (title: string, from: Schema, to: Schema) => {
+    const differences = describeDiff(differ.diff(from, to), config.language ?? 'en');
+    for (const d of differences) log(`${title} | ${d.table}: ${d.summary}`);
+    return differences.length;
+  };
+  const allowed: Record<string, string[]> = {
+    verify: ['target', 'init-snapshot'],
+    generate: ['name', 'preview', 'from', 'interactive'],
+    plan: ['offline'],
+    create: ['name', 'rollback'],
+    history: ['markdown'],
+    diff: [],
+  };
+  for (const key of flags.keys())
+    if (!['config', 'lang', 'detail', ...allowed[command]!].includes(key))
+      throw diagnostic('flow_workflow_3', key, command);
+  const lock = await acquireProcessLock(path.resolve(cwd, config.lockPath ?? DEFAULT_LOCK_PATH));
+  try {
+    const base = flags.get('from');
+    if (base !== undefined && (!flags.has('preview') || typeof base !== 'string'))
+      throw diagnostic('flow_workflow_8');
+    const { files, points } = await store.loadHistory(base);
+    const head = files.at(-1);
+    const last = head && points.get(head.id);
+    const empty = { tables: [] };
+    if (command === 'create') {
+      const name = flags.get('name');
+      if (typeof name !== 'string' || !name.trim()) throw diagnostic('flow_workflow_4');
+      const id = nextMigrationId(files, name);
+      if (head && id <= head.id) throw diagnostic('flow_workflow_5');
+      const sql = '-- Add reviewed SQL here.\n';
+      await store.write({ id, sortKey: id, sql, checksum: checksumOf(sql) });
+      if (flags.has('rollback')) {
+        await mkdir(path.join(dir, 'rollback'), { recursive: true });
+        await writeFile(path.join(dir, 'rollback', `${id}.sql`), '-- Manual recovery only.\n', {
+          flag: 'wx',
+        });
+      }
+      log(id);
+      return 0;
+    }
+    if (command === 'history') {
+      let previous: Schema | undefined = empty;
+      if (flags.has('markdown')) log('| Migration | SHA-256 | Changes |\n|---|---|---|');
+      for (const file of files) {
+        const point = points.get(file.id);
+        const changes =
+          point && previous
+            ? describeDiff(differ.diff(previous, point), config.language ?? 'en')
+                .map((d) => `${d.table}: ${d.summary}`)
+                .join(', ') || '='
+            : point
+              ? 'checkpoint'
+              : 'SQL';
+        const row = [file.id, file.checksum.slice(0, 12), changes];
+        log(
+          flags.has('markdown')
+            ? `| ${row.map((x) => x.replace(/[|<>\r\n]/g, ' ')).join(' | ')} |`
+            : row.join('  '),
+        );
+        previous = point;
+      }
+      return 0;
+    }
+    if (command === 'plan') {
+      const offline = flags.has('offline');
+      const runtime = offline ? undefined : await createRuntime(config, cwd, { readOnly: true });
+      try {
+        const tools = runtime ?? offlineTools(config, cwd);
+        const source = runtime ? await actual(runtime, config) : head ? last : empty;
+        if (!source) throw diagnostic('flow_workflow_6');
+        const to = managed(await tools.targetSchema(), config);
+        const { from, sql: renames } = await renameSchema(
+          source,
+          to,
+          dialect,
+          config.renames ?? [],
+          false,
+          config.schema,
+        );
+        const diff = differ.diff(from, to);
+        if (!config.allowDropTables && diff.changes.some((c) => c.kind === 'DROP_TABLE'))
+          throw diagnostic('flow_workflow_7');
+        const risks = planRisks(diff, dialect, config.schema);
+        if (runtime) await inspectRisks(risks, runtime.executor);
+        for (const r of risks)
+          log(`${r.level.toUpperCase()} ${r.table} ${r.message} ${r.count ?? ''}`);
+        log(toSqlFile([...renames, ...tools.ddl.statements(diff, { from, to })]));
+        return risks.some((r) => r.level === 'blocked' || (!offline && r.level === 'unknown'))
+          ? 1
+          : 0;
+      } finally {
+        await runtime?.close();
+      }
+    }
+    if (command === 'generate') {
+      const source =
+        base === undefined ? (head ? last : empty) : base === 'root' ? empty : points.get(base);
+      if (!source) throw diagnostic('flow_workflow_9');
+      const { targetSchema, ddl } = offlineTools(config, cwd);
+      const to = managed(await targetSchema(), config);
+      const { from, sql: renames } = await renameSchema(
+        source,
+        to,
+        dialect,
+        config.renames ?? [],
+        flags.has('interactive'),
+        config.schema,
+      );
+      const diff = differ.diff(from, to);
+      if (diff.changes.some((c) => c.kind === 'DROP_TABLE') && !config.allowDropTables)
+        throw diagnostic('flow_workflow_10');
+      if (!diff.changes.length && !renames.length) {
+        log('No model changes.');
+        return 0;
+      }
+      const sql = toSqlFile([...renames, ...ddl.statements(diff, { from, to })]);
+      if (!sql.trim()) throw diagnostic('flow_workflow_11');
+      if (flags.has('preview')) {
+        log(sql);
+        return 0;
+      }
+      const name = flags.get('name');
+      const id = nextMigrationId(files, typeof name === 'string' ? name : '');
+      if (head && id <= head.id) throw diagnostic('flow_workflow_12', head.id);
+      await publishCheckpoint(
+        dir,
+        checkpoint([...files, { id, sortKey: id, sql, checksum: checksumOf(sql) }], dialect, to),
+        sql,
+      );
+      log(`Generated ${id}.tgm/migration.sql and snapshot.json`);
+      return 0;
+    }
+    if (command === 'diff') {
+      const runtime = await createRuntime(config, cwd, { readOnly: true });
+      try {
+        const status = await runtime.migrator.validate();
+        const id = files[status.applied.length - 1]?.id;
+        const expected = id ? points.get(id) : empty;
+        if (!expected) throw diagnostic('flow_workflow_13', id);
+        const count = compare('database → snapshot', await actual(runtime, config), expected);
+        log(`${id ?? 'root'}: ${count} differences`);
+        return count ? 1 : 0;
+      } finally {
+        await runtime.close();
+      }
+    }
+    // The process lock pins the input files. Replay uses a separate lock inside its own target.
+    return await replayTarget(
+      { ...config, lockPath: `${lock.path}.replay` },
+      cwd,
+      flags.get('target'),
+      async (runtime) => {
+        const result = await runtime.migrator.deploy();
+        const model = managed(await runtime.targetSchema(), config);
+        const current = await actual(runtime, config);
+        const count = last
+          ? compare('replay → snapshot', current, last) + compare('snapshot → model', last, model)
+          : compare('replay → model', current, model);
+        if (count || result.drift.length) return 1;
+        if (head && !last && flags.has('init-snapshot')) {
+          await publishCheckpoint(dir, checkpoint(files, dialect, model));
+          log(`Initialized ${head.id}.snapshot.json`);
+        } else if (!last && points.size) throw diagnostic('flow_workflow_14');
+        log(`Verified ${result.applied.length} migrations.`);
+        return 0;
+      },
+    );
+  } finally {
+    await lock.release();
+  }
+}

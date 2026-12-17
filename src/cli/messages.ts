@@ -6,6 +6,12 @@ const en = {
 Usage: tgm <command> [options]
 
 Commands:
+  create -n <name> [--rollback] Create SQL and optional manual recovery file
+  plan [--offline]             Preview SQL and data risks
+  generate [-n <name>]         Generate offline SQL and snapshot (--preview)
+  verify --target <method>     Replay using memory, docker or podman [--init-snapshot]
+  diff                         Compare database with applied snapshot
+  history [--markdown]         List migrations and changes
   dev [-n <name>]              Generate and apply a migration
   seed [-- <args...>]          Run the configured seed script
   baseline [-n <name>]         Adopt existing tables without executing business DDL
@@ -123,6 +129,12 @@ const zhCN = {
 用法: tgm <命令> [选项]
 
 命令:
+  create -n <name> [--rollback] 创建 SQL 和可选的手工回退文件
+  plan [--offline]             预览 SQL 与数据风险
+  generate [-n <name>]         离线生成 SQL 和快照（--preview 预览）
+  verify --target <method>     隔离重放 memory、docker 或 podman [--init-snapshot]
+  diff                         比较数据库与已应用快照
+  history [--markdown]         查看历史与差异
   dev [-n <name>]              生成并应用迁移
   seed [-- <参数...>]          运行配置的 seed 脚本
   baseline [-n <name>]         接管既有表，仅记录基线

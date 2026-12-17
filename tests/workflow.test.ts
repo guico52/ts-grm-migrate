@@ -1,0 +1,146 @@
+import {
+  appendFile,
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import Database from 'better-sqlite3';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { checkpoint, publishCheckpoint } from '../src/checkpoints';
+import { run } from '../src/cli';
+import { FileMigrationStore } from '../src/store';
+
+describe('versioned migration workflow', () => {
+  let root: string, dir: string, db: string, config: string;
+  const logs: string[] = [];
+  beforeEach(async () => {
+    root = await mkdtemp(path.join(tmpdir(), 'tgm-workflow-'));
+    dir = path.join(root, 'migrations');
+    db = path.join(root, 'app.db');
+    config = path.join(root, 'config.mjs');
+    await writeFile(
+      config,
+      `export default ${JSON.stringify({ dialect: 'sqlite', database: { file: db }, migrationsDir: dir, models: ['./tests/model/model.ts'], lockPath: path.join(root, 'lock') })}`,
+    );
+    logs.length = 0;
+  });
+  afterEach(async () => {
+    await rm(root, { force: true, recursive: true });
+  });
+  const cli = (...args: string[]) =>
+    run([...args, '--config', config], process.cwd(), {
+      log: (m) => logs.push(m),
+      errorLog: (m) => logs.push(m),
+    });
+  const verify = () => cli('verify', '--target', 'memory');
+  it('refuses a path, even an empty existing file, and never replays against the application database', async () => {
+    const app = new Database(db);
+    await expect(cli('verify', '--target', db)).rejects.toThrow(/memory/);
+    app.exec('create table sentinel(id integer);insert into sentinel values(1)');
+    await expect(cli('verify')).rejects.toThrow(/memory/);
+    await expect(cli('verify', '--target', db)).rejects.toThrow(/memory/);
+    expect(await verify()).toBe(1);
+    expect(logs.join(' ')).toContain('replay → model');
+    expect(await cli('generate')).toBe(0);
+    expect(await verify()).toBe(0);
+    expect(await verify()).toBe(0);
+    expect(app.prepare('select * from sentinel').all()).toEqual([{ id: 1 }]);
+    expect(app.prepare('select name from sqlite_master').all()).toEqual([{ name: 'sentinel' }]);
+    app.close();
+  });
+  it('generates offline, selects only applied snapshots, detects manual drift and produces a PR report', async () => {
+    await cli('generate', '-n', 'init');
+    await cli('generate');
+    expect(await readdir(dir)).toHaveLength(1);
+    await expect(readFile(db)).rejects.toMatchObject({ code: 'ENOENT' });
+    new Database(db).close();
+    expect(await cli('diff')).toBe(0);
+    expect(await cli('deploy', '--strict')).toBe(0);
+    expect(await cli('diff')).toBe(0);
+    await writeFile(path.join(dir, 'zz.sql'), 'create table pending(id integer);');
+    expect(await cli('diff')).toBe(0);
+    const app = new Database(db);
+    app.exec('alter table AUTHOR add column EXTRA text');
+    app.close();
+    expect(await cli('diff')).toBe(1);
+    expect(await cli('history', '--markdown')).toBe(0);
+    expect(logs.join(' ')).toContain('EXTRA');
+    expect(logs.join(' ')).toContain('_init');
+  });
+  it('seeds snapshots for legacy SQL and baseline without rewriting the source', async () => {
+    await cli('push');
+    expect(await verify()).toBe(1);
+    await cli('baseline');
+    const file = path.join(dir, (await readdir(dir))[0]!);
+    const original = await readFile(file);
+    await expect(cli('generate')).rejects.toThrow(/Missing base/);
+    expect(await cli('verify', '--target', 'memory', '--init-snapshot')).toBe(0);
+    expect(await readFile(file)).toEqual(original);
+    expect(await cli('diff')).toBe(0);
+    await cli('generate', '--preview', '--from', 'root');
+    expect(logs.join(' ')).toMatch(/create table/i);
+    expect(await readdir(dir)).toHaveLength(2);
+    await appendFile(file, '-- modified');
+    await expect(verify()).rejects.toThrow(/SQL differs/);
+  });
+  it('refuses duplicate IDs, corrupted snapshots and concurrent siblings', async () => {
+    await cli('generate');
+    const [head] = await new FileMigrationStore(dir).listFiles();
+    const point = checkpoint([{ id: 'zz', sql: '', checksum: '', sortKey: 'zz' }], 'sqlite', {
+      tables: [],
+    });
+    await publishCheckpoint(dir, point, '');
+    await expect(cli('history')).rejects.toThrow(/Conflicting/);
+    expect(await cli('generate', '--from', head!.id, '--preview')).toBe(0);
+    await expect(cli('generate', '--from', head!.id)).rejects.toThrow(/preview/);
+    expect(await readdir(dir)).toHaveLength(2);
+    await rm(path.join(dir, 'zz.tgm'), { recursive: true });
+    const source = path.join(dir, `${head!.id}.tgm`);
+    const duplicate = path.join(dir, `${head!.id}.sql`);
+    await copyFile(path.join(source, 'migration.sql'), duplicate);
+    await expect(cli('history')).rejects.toThrow(/duplicate/);
+    await rm(duplicate);
+    const file = path.join(source, 'snapshot.json');
+    const record = JSON.parse(await readFile(file, 'utf8'));
+    record.snapshot.schema.tables = [];
+    await writeFile(file, JSON.stringify(record));
+    await expect(cli('deploy')).rejects.toThrow(/Invalid snapshot/);
+  });
+  it('never exposes partial pairs or overwrites existing files on failure', async () => {
+    await mkdir(dir);
+    const point = checkpoint([{ id: '001', sql: '', checksum: '', sortKey: '001' }], 'sqlite', {
+      tables: [],
+    });
+    await writeFile(path.join(dir, '001.tgm'), 'protected');
+    await expect(publishCheckpoint(dir, point, 'select 1')).rejects.toThrow();
+    expect(await readdir(dir)).toEqual(['001.tgm']);
+    expect(await readFile(path.join(dir, '001.tgm'), 'utf8')).toBe('protected');
+  });
+  it('records the committed prefix on a failed assertion and keeps manual recovery out of deploy', async () => {
+    await cli('generate', '-n', 'first');
+    await cli('create', '-n', 'manual', '--rollback');
+    const id = logs.at(-1)!;
+    await writeFile(
+      path.join(dir, `${id}.sql`),
+      '-- tgm:before select 1 as ok\n-- tgm:after select 0 as ok\ncreate table must_rollback(id integer);',
+    );
+    await writeFile(path.join(dir, 'rollback', `${id}.sql`), 'invalid');
+    expect(await cli('deploy', '--json')).toBe(1);
+    const failure = JSON.parse(logs.at(-1)!);
+    expect(failure.failedAt).toBe(id);
+    expect(failure.applied).toHaveLength(1);
+    expect(failure.durationMs).toBeGreaterThanOrEqual(0);
+    const app = new Database(db);
+    expect(
+      app.prepare("select name from sqlite_master where name='must_rollback'").get(),
+    ).toBeUndefined();
+    app.close();
+    await expect(cli('deploy')).rejects.toThrow(/attempts failed/);
+  });
+});

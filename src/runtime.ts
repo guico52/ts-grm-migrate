@@ -41,6 +41,7 @@ import { type MigrationProgress, Migrator } from './migrator.js';
 import { modelLoadError } from './model-load-error.js';
 import { loadModelFiles } from './model-loader.js';
 import { tableDefsToSchema } from './schema/adapter.js';
+import { applyMetadata } from './schema/metadata.js';
 import { openOracle, openSqlServer } from './server/connections.js';
 import { DatabaseMigrationHistoryStore, FileMigrationStore } from './store.js';
 import {
@@ -59,6 +60,10 @@ import {
 
 export interface Runtime {
   readonly migrator: Migrator;
+  readonly introspector: Introspector;
+  readonly executor: SqlExecutor;
+  readonly targetSchema: () => Promise<import('./schema/model.js').Schema>;
+  readonly ddl: DdlGenerator;
   /** 释放连接池等资源 */
   close(): Promise<void>;
 }
@@ -273,47 +278,14 @@ async function assembleRuntime(
     throw diagnostic('runtime_8', dialect, schema);
   }
 
-  // 延迟到 targetSchema 首次读取时导入模型，status/resolve 不触发模型加载。
-  const entityManager = registeredEntityManager(cwd);
-  let modelsLoaded: Promise<void> | undefined;
-  const sqlClient = newSqlClient(driver as never, {
-    entityManager,
-  }) as unknown as SqlClientImplementor;
-
-  // SQLite 重建表需要**目标态** TableDef 与 driver（diff 反推不出完整表结构），
-  // 而它们只在 targetSchema() 里才拿得到 —— 所以把这个 options 对象交给生成器
-  // 持有，在那里回填。Postgres 不需要，留空即可。
-  const ddlOptions: DdlGeneratorOptions = {};
-  const ddl: DdlGenerator =
-    dialect === 'sqlite'
-      ? new SqliteDdlGenerator(ddlOptions)
-      : dialect === 'mysql'
-        ? new MysqlDdlGenerator()
-        : dialect === 'mssql'
-          ? new SqlServerDdlGenerator(schema)
-          : dialect === 'oracle'
-            ? new OracleDdlGenerator(schema)
-            : new PostgresDdlGenerator();
-
+  const { ddl, targetSchema } = modelTools(config, cwd, dialect, schema, driver);
   const migrator = new Migrator({
-    files: new FileMigrationStore(migrationsDir),
+    files: new FileMigrationStore(migrationsDir, dialect),
     history: new DatabaseMigrationHistoryStore({ executor, dialect, schema }),
     executor,
     introspector,
     ddl,
-    targetSchema: async () => {
-      let tableDefs: Awaited<ReturnType<typeof createSchema>>;
-      try {
-        modelsLoaded ??= loadModelFiles(cwd, config.models);
-        await modelsLoaded;
-        tableDefs = await createSchema(sqlClient);
-      } catch (e) {
-        throw modelLoadError(e);
-      }
-      ddlOptions.tableDefs = new Map(tableDefs.map((t) => [t.name, t]));
-      ddlOptions.driver = sqlClient.driver;
-      return tableDefsToSchema(tableDefs, sqlClient.driver, { dialect });
-    },
+    targetSchema,
     migrationsDir,
     lockPath,
     excludeTables: config.excludeTables,
@@ -325,6 +297,10 @@ async function assembleRuntime(
 
   return {
     migrator,
+    introspector,
+    executor,
+    targetSchema,
+    ddl,
     close: () => connection.close(),
   };
 }
@@ -403,4 +379,71 @@ async function openSqlite(
     file === ':memory:' ? file : path.resolve(cwd, file),
     readOnly && file !== ':memory:' ? { readonly: true, fileMustExist: true } : undefined,
   );
+}
+
+// Offline generation uses only driver type mapping. No connection, pool or driver package is opened.
+export function offlineTools(config: MigrateConfig, cwd: string) {
+  const dialect = config.dialect ?? 'postgres';
+  const schema =
+    config.schema ??
+    (dialect === 'mssql'
+      ? 'dbo'
+      : dialect === 'oracle'
+        ? config.database.user?.toUpperCase()
+        : 'public');
+  if (!schema) throw diagnostic('flow_runtime_1');
+  const drivers = {
+    sqlite: SqliteDriver,
+    postgres: PostgresDriver,
+    mysql: MySqlDriver,
+    mssql: SqlServerDriver,
+    oracle: OracleDriver,
+  };
+  const driver = new drivers[dialect](undefined as never);
+  return modelTools(config, cwd, dialect, schema, driver);
+}
+
+function modelTools(
+  config: MigrateConfig,
+  cwd: string,
+  dialect: DialectName,
+  schema: string,
+  driver: unknown,
+) {
+  // 延迟到 targetSchema 首次读取时导入模型，status/resolve 不触发模型加载。
+  const entityManager = registeredEntityManager(cwd);
+  let modelsLoaded: Promise<void> | undefined;
+  const sqlClient = newSqlClient(driver as never, {
+    entityManager,
+  }) as unknown as SqlClientImplementor;
+
+  // SQLite 重建表需要**目标态** TableDef 与 driver（diff 反推不出完整表结构），
+  // 而它们只在 targetSchema() 里才拿得到 —— 所以把这个 options 对象交给生成器
+  // 持有，在那里回填。Postgres 不需要，留空即可。
+  const ddlOptions: DdlGeneratorOptions = {};
+  const ddl: DdlGenerator =
+    dialect === 'sqlite'
+      ? new SqliteDdlGenerator(ddlOptions)
+      : dialect === 'mysql'
+        ? new MysqlDdlGenerator()
+        : dialect === 'mssql'
+          ? new SqlServerDdlGenerator(schema)
+          : dialect === 'oracle'
+            ? new OracleDdlGenerator(schema)
+            : new PostgresDdlGenerator();
+
+  const targetSchema = async () => {
+    let tableDefs: Awaited<ReturnType<typeof createSchema>>;
+    try {
+      modelsLoaded ??= loadModelFiles(cwd, config.models);
+      await modelsLoaded;
+      tableDefs = await createSchema(sqlClient);
+    } catch (e) {
+      throw modelLoadError(e);
+    }
+    ddlOptions.tableDefs = new Map(tableDefs.map((t) => [t.name, t]));
+    ddlOptions.driver = sqlClient.driver;
+    return applyMetadata(tableDefsToSchema(tableDefs, sqlClient.driver, { dialect }), config);
+  };
+  return { ddl, targetSchema };
 }

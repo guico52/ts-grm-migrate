@@ -14,6 +14,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { readCheckpoints } from './checkpoints.js';
 import { quoteIdentifier } from './ddl.js';
 import { asError, diagnostic } from './diagnostics/error.js';
 import type { DialectName } from './dialect.js';
@@ -25,6 +26,7 @@ import type { SqlQueryable } from './sql.js';
 
 /** 磁盘上的一个迁移文件（`<id>.sql`） */
 export interface MigrationFile {
+  readonly snapshotPath?: string;
   /** 唯一 id，即文件名去掉 `.sql`（如 "20260911120000_init"） */
   readonly id: string;
   /** 迁移 SQL 全文（可含多条语句） */
@@ -92,30 +94,60 @@ export function checksumOf(sql: string): string {
  * Oracle 执行器负责识别 SQL 语句边界。文件不要自行写 begin / commit：事务由执行器管理。
  */
 export class FileMigrationStore implements MigrationFileStore {
-  constructor(private readonly _dir: string) {}
+  constructor(
+    private readonly _dir: string,
+    private readonly _dialect?: DialectName,
+  ) {}
 
   async listFiles(): Promise<ReadonlyArray<MigrationFile>> {
+    return (await this.loadHistory()).files;
+  }
+
+  /** Limit reads only for an explicit offline preview of an earlier revision. */
+  async loadHistory(through?: string) {
     let entries: Array<string>;
     try {
       entries = await readdir(this._dir);
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
         // 目录尚不存在 = 还没有迁移
-        return [];
-      }
-      throw diagnostic('store_1', this._dir, asError(e));
+        entries = [];
+      } else throw diagnostic('store_1', this._dir, asError(e));
     }
 
     const files: Array<MigrationFile> = [];
+    const names = new Set(entries);
+    const ids = new Set<string>();
     for (const name of entries) {
-      if (!name.endsWith('.sql')) {
-        continue;
-      }
-      const sql = await readFile(path.join(this._dir, name), 'utf8');
-      const id = name.slice(0, -'.sql'.length);
-      files.push({ id, sql, checksum: checksumOf(sql), sortKey: id });
+      const paired = name.endsWith('.tgm');
+      if (!paired && !name.endsWith('.sql')) continue;
+      const id = name.slice(0, -4);
+      if (through !== undefined && (through === 'root' || id > through)) continue;
+      if (!id || ids.has(id)) throw diagnostic('flow_store_1', id);
+      ids.add(id);
+      const sql = await readFile(path.join(this._dir, name, paired ? 'migration.sql' : ''), 'utf8');
+      const snapshotPath = paired
+        ? path.join(name, 'snapshot.json')
+        : names.has(`${id}.snapshot.json`)
+          ? `${id}.snapshot.json`
+          : undefined;
+      files.push({
+        id,
+        sql,
+        checksum: checksumOf(sql),
+        sortKey: id,
+        ...(snapshotPath ? { snapshotPath } : {}),
+      });
     }
-    return files.sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0));
+    for (const name of names)
+      if (
+        name.endsWith('.snapshot.json') &&
+        (through === undefined || (through !== 'root' && name.slice(0, -14) <= through)) &&
+        !names.has(`${name.slice(0, -14)}.sql`)
+      )
+        throw diagnostic('flow_store_2', name);
+    files.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return { files, points: await readCheckpoints(this._dir, files, this._dialect) };
   }
 
   async write(file: MigrationFile): Promise<void> {

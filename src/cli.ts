@@ -21,6 +21,7 @@ import { MigrationAbortedError, type MigrationProgress } from './migrator.js';
 import type { Runtime } from './runtime.js';
 import { createRuntime } from './runtime.js';
 import { runSeed } from './seed.js';
+import { workflow, workflowCommands } from './workflow.js';
 
 export type { ParsedArgs, RunOptions } from './cli/types.js';
 
@@ -166,6 +167,7 @@ async function execute(
       'check',
       'seed',
       'baseline',
+      ...workflowCommands,
     ].includes(command)
   ) {
     errorLog(m.unknownCommand(command));
@@ -189,7 +191,7 @@ async function execute(
   m = messages(language);
   options.onLanguage?.(language);
 
-  for (const flag of ['detail', 'create-only', 'strict', 'dry-run', 'force']) {
+  for (const flag of BOOLEAN_FLAGS) {
     if (flags.has(flag) && flags.get(flag) !== true) {
       errorLog(m.invalidOption(flag));
       return 1;
@@ -210,6 +212,8 @@ async function execute(
     return 1;
   }
 
+  if (workflowCommands.includes(command))
+    return workflow(command, flags, { ...config, language }, cwd, log);
   if (command === 'seed') {
     for (const flag of flags.keys()) {
       if (!['config', 'lang', 'detail'].includes(flag)) {
