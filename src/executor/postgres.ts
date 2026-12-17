@@ -1,4 +1,4 @@
-import { asError, diagnostic } from '../diagnostics/error.js';
+import { asError, DiagnosticAggregateError, diagnostic } from '../diagnostics/error.js';
 /**
  * Postgres 版 `SqlExecutor`。
  *
@@ -40,18 +40,52 @@ export class PostgresSqlExecutor implements SqlExecutor {
   async executeStatements(
     statements: ReadonlyArray<string>,
     complete?: MigrationCompletion,
+    policy: import('../policy.js').FilePolicy = {},
   ): Promise<void> {
     const client = this._locked ?? (await this._pool.connect());
     const owned = client !== this._locked;
     let broken: Error | undefined;
+    const transactional = policy.transaction !== 'off';
+    const settings = [
+      ['lock_timeout', policy.lockTimeout],
+      ['statement_timeout', policy.statementTimeout],
+    ] as const;
+    const previous = new Map<string, string>();
+    const restore = async () => {
+      for (const [key, value] of previous) {
+        await client.query('select set_config($1,$2,false)', [key, value]);
+        previous.delete(key);
+      }
+    };
     try {
-      await client.query('begin');
+      if (transactional) await client.query('begin');
+      for (const [key, ms] of settings) {
+        if (ms === undefined) continue;
+        if (!transactional) {
+          const result = await client.query('select current_setting($1) as value', [key]);
+          previous.set(key, String(result.rows[0]?.value));
+        }
+        await client.query('select set_config($1,$2,$3)', [key, String(ms), transactional]);
+      }
       for (const sql of statements) {
         await client.query(sql);
       }
+      await restore();
       await complete?.(client);
-      await client.query('commit');
+      if (transactional) await client.query('commit');
     } catch (e) {
+      if (!transactional) {
+        try {
+          await restore();
+        } catch (error) {
+          broken = asError(error);
+          throw new DiagnosticAggregateError([e, error], 'pg_restore_failed', [
+            asError(e),
+            asError(error),
+          ]);
+        }
+        throw e;
+      }
       try {
         await client.query('rollback');
       } catch (rollbackError) {

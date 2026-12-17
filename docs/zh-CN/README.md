@@ -33,7 +33,7 @@ npm install @ts-grm/core@0.0.13 @ts-grm/sql@0.0.13 pg
 npm install -D ts-grm-migrate@next
 ```
 
-- core/sql 是 **optional** peerDependencies：主入口与 CLI 需要宿主安装，`ts-grm-migrate/ddl` 不需要。使用时要保持**相同版本**；当前支持 `>=0.0.9 <0.0.14`。
+- core/sql 是 **optional** peerDependencies：主入口与 CLI 需要宿主安装，`ts-grm-migrate/ddl` 不需要。使用时要保持**相同版本**；已发布的 `0.1.0-alpha.11` 支持 `>=0.0.9 <0.0.14`。
   这是已验证范围，不自动承诺未来版本；验证方法见 [兼容性](compatibility.md)。
 - 数据库驱动按需安装，完整列表见下方支持表。
 - `@next` 跟随预发布版本；需要固定版本时请写明版本号，例如 `ts-grm-migrate@0.1.0-alpha.11`。
@@ -176,7 +176,7 @@ try {
 npm install -D ts-grm-patches@0.1.0
 ```
 
-`ts-grm-patches@0.1.0` 要求 core/sql 均为 `0.0.13`；迁移器本身不使用补丁时仍支持 `0.0.9`–`0.0.13`。
+`ts-grm-patches@0.1.0` 要求 core/sql 均为 `0.0.13`；迁移器 `0.1.0-alpha.11` 不使用补丁时支持 `0.0.9`–`0.0.13`。
 
 然后在**任何 `model(...)` 定义之前**调用一次：
 
@@ -371,6 +371,18 @@ SQL Server Developer 的测试用途受其许可条款约束，脚本用 `ACCEPT
 `ORACLE_HOST/PORT/PASSWORD/DATABASE`，运行 `tests/server-integration.test.ts`。
 Oracle 测试使用 SYSTEM 创建临时用户，需要该账户拥有 `DBMS_LOCK` 的转授权权限；
 这些权限仅供测试环境使用。未设置对应 `*_HOST` 时，集成测试会跳过。
+
+## 开发版 CI 命令
+
+以下功能需要本仓库的未发布构建。已发布的 `0.1.0-alpha.11` 仍使用上面的安装组合。开发版另支持同版的 `@ts-grm/core@0.0.14`、`@ts-grm/sql@0.0.14` 和可选的 `ts-grm-patches@0.4.3`。
+
+| 命令 | 失败条件 |
+| --- | --- |
+| `tgm validate` | 已应用文件缺失、checksum 不匹配、历史断档或失败记录。允许正常待应用文件 |
+| `tgm status --strict` | 上述任一情况，或仍有待应用文件 |
+| `tgm deploy --strict` | 部署失败或对账仍有差异，即使没有待执行的文件也检查 |
+
+这三个命令和 `check` 均支持 `--json`。参见[非交互部署示例](migrations.md#github-actions)。
 
 ## 命令
 

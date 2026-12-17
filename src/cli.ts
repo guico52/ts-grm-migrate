@@ -9,6 +9,7 @@
  * 配置文件在项目根自动查找（见 `src/config.ts` 的候选名）。
  */
 import { createInterface } from 'node:readline/promises';
+import { type Report, runJson } from './cli/json.js';
 import { type CliLanguage, type CliMessages, messages } from './cli/messages.js';
 import type { ParsedArgs, RunOptions } from './cli/types.js';
 import type { MigrateConfig } from './config.js';
@@ -23,7 +24,23 @@ import { runSeed } from './seed.js';
 
 export type { ParsedArgs, RunOptions } from './cli/types.js';
 
-const BOOLEAN_FLAGS = new Set(['help', 'h', 'force', 'detail', 'create-only', 'dry-run']);
+const BOOLEAN_FLAGS = new Set([
+  'init-snapshot',
+  'preview',
+  'markdown',
+  'write',
+  'offline',
+  'rollback',
+  'interactive',
+  'help',
+  'h',
+  'json',
+  'force',
+  'detail',
+  'create-only',
+  'strict',
+  'dry-run',
+]);
 
 /** 解析 argv：`--k v` / `--k=v` / `-h` / 位置参数（第一个位置参数是命令） */
 /**
@@ -91,9 +108,40 @@ export async function run(
   cwd: string,
   options: RunOptions = {},
 ): Promise<number> {
+  const args = parseArgs(argv);
+  const progress: { applied: string[]; current?: string } = { applied: [] };
+  if (args.flags.has('json') && !args.flags.has('help') && !args.flags.has('h')) {
+    const silent = () => {};
+    return runJson(
+      args,
+      (report) =>
+        execute(args, cwd, { ...options, log: silent, errorLog: silent }, report, progress),
+      options.log ?? console.log,
+      progress,
+    );
+  }
+  const start = Date.now();
+  try {
+    return await execute(args, cwd, options, undefined, progress);
+  } catch (error) {
+    if (args.command === 'deploy' && progress.current)
+      (options.errorLog ?? console.error)(
+        `Failed: ${progress.current}, committed: ${progress.applied.join(', ') || '-'}, ${Date.now() - start}ms. Inspect tgm status and the database before tgm resolve.`,
+      );
+    throw error;
+  }
+}
+
+async function execute(
+  args: ParsedArgs,
+  cwd: string,
+  options: RunOptions,
+  report: Report | undefined,
+  progress: { applied: string[]; current?: string },
+): Promise<number> {
   const log = options.log ?? ((message: string) => console.log(message));
   const errorLog = options.errorLog ?? ((message: string) => console.error(message));
-  const { command, flags, passthrough } = parseArgs(argv);
+  const { command, flags, passthrough } = args;
   const lang = flags.get('lang');
   const initialLanguage: CliLanguage = lang === 'zh-CN' ? 'zh-CN' : 'en';
   let m = messages(initialLanguage);
@@ -108,7 +156,17 @@ export async function run(
     return 0;
   }
   if (
-    !['dev', 'deploy', 'push', 'status', 'resolve', 'check', 'seed', 'baseline'].includes(command)
+    ![
+      'dev',
+      'deploy',
+      'push',
+      'status',
+      'validate',
+      'resolve',
+      'check',
+      'seed',
+      'baseline',
+    ].includes(command)
   ) {
     errorLog(m.unknownCommand(command));
     log(m.usage);
@@ -131,11 +189,16 @@ export async function run(
   m = messages(language);
   options.onLanguage?.(language);
 
-  for (const flag of ['detail', 'create-only', 'dry-run', 'force']) {
+  for (const flag of ['detail', 'create-only', 'strict', 'dry-run', 'force']) {
     if (flags.has(flag) && flags.get(flag) !== true) {
       errorLog(m.invalidOption(flag));
       return 1;
     }
+  }
+  const strict = flags.has('strict');
+  if (strict && command !== 'status' && command !== 'deploy') {
+    errorLog(m.strictOnly);
+    return 1;
   }
   if (flags.has('create-only') && command !== 'dev') {
     errorLog(m.createOnlyDev);
@@ -169,8 +232,14 @@ export async function run(
   const runtime = await createRuntime(config, cwd, {
     confirm: options.confirm ?? makeConfirm(flags.has('force'), errorLog, m),
     driftLanguage: language,
-    readOnly: command === 'check' || command === 'status' || flags.has('dry-run'),
+    readOnly:
+      command === 'check' || command === 'status' || command === 'validate' || flags.has('dry-run'),
     onProgress: (event: MigrationProgress) => {
+      if (event.kind === 'migration-start') progress.current = event.id;
+      if (event.kind === 'migration-applied') {
+        progress.applied.push(event.id);
+        progress.current = undefined;
+      }
       if (event.kind === 'data-condition') errorLog(m.dataCondition(event.table));
       else if (detail) reportProgress(event, log, m);
     },
@@ -204,17 +273,24 @@ export async function run(
         );
       case 'check': {
         const drift = await runtime.migrator.checkDrift();
+        report?.({ drift });
         reportDrift(drift, dbLabel, log, errorLog, m, detail);
         if (drift.length > 0) return 1;
         log(m.checkPassed(dbLabel));
         return 0;
       }
       case 'deploy':
-        return await runDeploy(runtime, dbLabel, log, errorLog, m, detail);
+        return await runDeploy(runtime, dbLabel, log, errorLog, m, detail, strict, report);
       case 'push':
         return await runPush(runtime, dbLabel, log, errorLog, m, detail, flags.has('dry-run'));
+      case 'validate': {
+        const result = await runtime.migrator.validate();
+        report?.(result);
+        log(m.validHistory(result.pending.length));
+        return 0;
+      }
       case 'status':
-        return await runStatus(runtime, log, m);
+        return await runStatus(runtime, log, m, strict, report);
       case 'resolve':
         return await runResolve(runtime, flags, log, errorLog, m);
       default:
@@ -292,8 +368,11 @@ async function runDeploy(
   errorLog: (message: string) => void,
   m: CliMessages,
   detail: boolean,
+  strict: boolean,
+  report?: Report,
 ): Promise<number> {
   const result = await runtime.migrator.deploy();
+  report?.(result);
   if (result.applied.length === 0) {
     log(m.deployNoop(dbLabel));
   } else {
@@ -301,6 +380,10 @@ async function runDeploy(
   }
   if (detail && result.skipped > 0) log(m.detailSkipped(result.skipped));
   reportDrift(result.drift, dbLabel, log, errorLog, m, detail);
+  if (strict && result.drift.length > 0) {
+    errorLog(m.strictDrift(result.applied.join(', ')));
+    return 1;
+  }
   return 0;
 }
 
@@ -384,8 +467,11 @@ async function runStatus(
   runtime: Runtime,
   log: (message: string) => void,
   m: CliMessages,
+  strict: boolean,
+  report?: Report,
 ): Promise<number> {
-  const status = await runtime.migrator.status();
+  const status = strict ? await runtime.migrator.validate() : await runtime.migrator.status();
+  report?.(status);
   if (status.applied.length === 0 && status.pending.length === 0) {
     log(m.noMigrations);
     return 0;
@@ -406,7 +492,7 @@ async function runStatus(
   } else {
     log(m.noPending);
   }
-  return 0;
+  return strict && status.pending.length > 0 ? 1 : 0;
 }
 
 /** 手工修正迁移状态（失败后的恢复途径） */

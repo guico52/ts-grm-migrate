@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -73,6 +73,20 @@ try {
   assert.match(run(process.execPath, [bin, 'dev'], app), /no migration needed/);
   run(process.execPath, [bin, 'deploy'], app);
   assert.match(run(process.execPath, [bin, 'check'], app), /matches the model/);
+  const validated = JSON.parse(run(process.execPath, [bin, 'validate', '--json'], app));
+  assert.equal(validated.ok, true);
+  assert.deepEqual(validated.pending, []);
+  const probe = path.join(app, 'migrations', 'zz_pending.sql');
+  await writeFile(probe, 'select 1;');
+  const pending = spawnSync(process.execPath, [bin, 'status', '--strict', '--json'], {
+    cwd: app,
+    encoding: 'utf8',
+  });
+  assert.equal(pending.status, 1);
+  assert.equal(JSON.parse(pending.stdout).reason, 'pending');
+  const deployed = JSON.parse(run(process.execPath, [bin, 'deploy', '--strict', '--json'], app));
+  assert.deepEqual(deployed.applied, ['zz_pending']);
+  assert.equal(deployed.exitCode, 0);
   const patchVersion = patchVersionFor(version);
   if (patchVersion) {
     run('npm', ['install', '--no-audit', '--no-fund', `ts-grm-patches@${patchVersion}`], app);

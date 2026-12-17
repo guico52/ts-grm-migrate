@@ -1,5 +1,177 @@
 /** 成对的中英诊断模板。路径、SQL、标识符等取值不做翻译。 */
 export const diagnostics = {
+  flow_checkpoints_1: { en: 'No migration to snapshot.', 'zh-CN': '没有可建立快照的迁移。' },
+  flow_checkpoints_2: {
+    en: 'Conflicting migration parent at {0}: expected {1}, found {2}. Rebase unpublished changes.',
+    'zh-CN': '迁移 {0} 的父项冲突，预期为 {1}，实际为 {2}。请重新生成尚未发布的变更。',
+  },
+  flow_checkpoints_3: {
+    en: 'Invalid snapshot for {0} (version, ID, dialect or digest).',
+    'zh-CN': '迁移 {0} 的快照版本、ID、方言或摘要无效。',
+  },
+  flow_checkpoints_4: {
+    en: 'Migration SQL differs from snapshot at {0}. Verify the reviewed changes before regenerating.',
+    'zh-CN': '迁移 {0} 的 SQL 与快照不一致，请先审核变更再重新生成。',
+  },
+  flow_schema_metadata_1: {
+    en: 'Unknown metadata table: {0}',
+    'zh-CN': '找不到元数据对应的表 {0}。',
+  },
+  flow_schema_metadata_2: {
+    en: 'Invalid model index: {0}.{1}',
+    'zh-CN': '模型索引 {0}.{1} 无效。',
+  },
+  flow_schema_metadata_3: {
+    en: 'Partial model indexes require PostgreSQL or SQLite.',
+    'zh-CN': '仅 PostgreSQL 和 SQLite 可声明部分索引。',
+  },
+  flow_schema_metadata_4: {
+    en: 'Unsupported column comment: {0}.{1}',
+    'zh-CN': '不支持该列注释 {0}.{1}。',
+  },
+  flow_ddl_sqlite_1: { en: 'Unsafe SQLite rebuild: {0}', 'zh-CN': '无法安全重建 SQLite 表 {0}。' },
+  flow_replay_1: { en: 'Replay requires an empty database.', 'zh-CN': '重放需要空数据库。' },
+  flow_replay_2: {
+    en: 'SQLite verify requires --target memory. Existing files are never accepted.',
+    'zh-CN': 'SQLite 验证仅允许 --target memory，不接受现有文件。',
+  },
+  flow_replay_3: {
+    en: 'Server verify requires --target podman or --target docker.',
+    'zh-CN': '服务端验证需要 --target podman 或 --target docker。',
+  },
+  flow_replay_4: { en: 'Unexpected container ID.', 'zh-CN': '容器 ID 异常。' },
+  flow_replay_5: {
+    en: 'Expected a loopback port for replay.',
+    'zh-CN': '重放容器须使用本机回环端口。',
+  },
+  flow_replay_6: {
+    en: 'Replay container did not become ready.',
+    'zh-CN': '等待重放容器启动超时。',
+  },
+  flow_replay_7: {
+    en: 'Set a dedicated Oracle application schema.',
+    'zh-CN': '请配置专用 Oracle 应用 schema。',
+  },
+  flow_policy_1: {
+    en: 'Invalid or duplicate tgm migration directive.',
+    'zh-CN': '迁移指令无效或重复。',
+  },
+  flow_policy_2: {
+    en: 'Migration assertions require one SELECT without a semicolon.',
+    'zh-CN': '断言应为不带分号的单条 SELECT。',
+  },
+  flow_policy_3: { en: 'Unsupported {0} directive for {1}', 'zh-CN': '{1} 不支持 {0} 指令。' },
+  flow_policy_4: {
+    en: 'Timeout must use ms, s or m units.',
+    'zh-CN': '超时单位必须是 ms、s 或 m。',
+  },
+  flow_policy_5: { en: 'Invalid timeout range.', 'zh-CN': '超时超出有效范围。' },
+  flow_policy_6: { en: 'Invalid migration directive: {0}', 'zh-CN': '迁移指令 {0} 无效。' },
+  flow_policy_7: {
+    en: 'Migration {0} assertion failed. Expected one row with ok=1.',
+    'zh-CN': '迁移 {0} 断言失败，预期单行且 ok=1。',
+  },
+  flow_store_1: {
+    en: 'Invalid or duplicate migration ID: {0}',
+    'zh-CN': '迁移 ID {0} 无效或重复。',
+  },
+  flow_store_2: { en: 'Orphan snapshot: {0}', 'zh-CN': '快照 {0} 缺少对应 SQL。' },
+  flow_executor_sqlite_1: {
+    en: 'Unsupported objects or column drift during SQLite rebuild: {0}',
+    'zh-CN': 'SQLite 重建时检测到不支持的对象或列漂移 {0}。',
+  },
+  flow_executor_sqlite_2: {
+    en: 'SQLite foreign key check failed.',
+    'zh-CN': 'SQLite 外键检查失败。',
+  },
+  flow_workflow_1: { en: 'Reserved migration table name.', 'zh-CN': '不能使用迁移历史表名称。' },
+  flow_workflow_2: {
+    en: 'Excluded reference: {0} → {1}',
+    'zh-CN': '存在跨管理范围引用 {0} → {1}。',
+  },
+  flow_workflow_3: { en: 'Invalid option --{0} for {1}', 'zh-CN': '命令 {1} 不支持 --{0}。' },
+  flow_workflow_4: { en: 'create requires --name.', 'zh-CN': 'create 需要 --name。' },
+  flow_workflow_5: {
+    en: 'Cannot append in timestamp order.',
+    'zh-CN': '无法按时间戳顺序追加迁移。',
+  },
+  flow_workflow_6: { en: 'Missing base snapshot.', 'zh-CN': '缺少基础快照。' },
+  flow_workflow_7: {
+    en: 'Plan includes disabled table drops. Review excludeTables.',
+    'zh-CN': '计划中有禁止删除的表，请检查 excludeTables。',
+  },
+  flow_workflow_8: {
+    en: '--from requires --preview and a snapshot ID.',
+    'zh-CN': '--from 需要同时指定 --preview 和快照 ID。',
+  },
+  flow_workflow_9: {
+    en: 'Missing base snapshot. Run verify --init-snapshot on the matching revision.',
+    'zh-CN': '缺少基础快照，请在对应版本运行 verify --init-snapshot。',
+  },
+  flow_workflow_10: {
+    en: 'Automatic table deletion is disabled. Review the model and allowDropTables.',
+    'zh-CN': '未开启自动删表，请检查模型与 allowDropTables。',
+  },
+  flow_workflow_11: {
+    en: 'No SQL generated for changed schema.',
+    'zh-CN': '结构有变化但未生成 SQL。',
+  },
+  flow_workflow_12: {
+    en: 'Cannot append after non-timestamp migration {0}',
+    'zh-CN': '无法在不使用时间戳的迁移 {0} 后追加。',
+  },
+  flow_workflow_13: {
+    en: 'No snapshot for applied migration {0}',
+    'zh-CN': '已应用的迁移 {0} 没有快照。',
+  },
+  flow_workflow_14: {
+    en: 'Missing head snapshot. Run verify --init-snapshot.',
+    'zh-CN': '最新迁移缺少快照，请运行 verify --init-snapshot。',
+  },
+  flow_runtime_1: {
+    en: 'Offline Oracle generation requires schema or database.user.',
+    'zh-CN': 'Oracle 离线生成需要 schema 或 database.user。',
+  },
+  flow_rename_1: { en: 'Invalid rename identifier.', 'zh-CN': '重命名标识符无效。' },
+  flow_rename_2: { en: 'Ambiguous rename: {0} → {1}', 'zh-CN': '重命名存在歧义 {0} → {1}。' },
+  flow_rename_3: {
+    en: 'Rename with expressions requires reviewed SQL.',
+    'zh-CN': '涉及表达式的重命名需要手工审核 SQL。',
+  },
+  flow_rename_4: { en: 'Interactive rename requires a TTY.', 'zh-CN': '交互重命名需要终端。' },
+  flow_rename_5: {
+    en: 'Choose an explicit rename candidate.',
+    'zh-CN': '请明确选择一个候选名称。',
+  },
+  flow_pull_1: { en: 'Manual name mapping required: {0}', 'zh-CN': '需要手工映射名称 {0}。' },
+  flow_pull_2: { en: 'Unmapped column type: {0} {1}', 'zh-CN': '未映射的列类型 {0} {1}。' },
+  flow_pull_3: { en: 'Ambiguous model name: {0}', 'zh-CN': '模型名称 {0} 存在歧义。' },
+  flow_pull_4: {
+    en: 'Manual primary key mapping required: {0}',
+    'zh-CN': '表 {0} 需要手工映射主键。',
+  },
+  flow_pull_5: {
+    en: 'Review ambiguous or out-of-scope relationship: {0}.{1} → {2}',
+    'zh-CN': '请复核存在歧义或超出范围的关联 {0}.{1} → {2}。',
+  },
+  flow_pull_6: { en: 'Ambiguous property: {0}.{1}', 'zh-CN': '属性 {0}.{1} 存在歧义。' },
+  flow_pull_7: {
+    en: 'Expected --tables list or --schema name.',
+    'zh-CN': '请提供 --tables 列表或 --schema 名称。',
+  },
+  flow_pull_8: { en: 'Missing or excluded table: {0}', 'zh-CN': '表 {0} 不存在或已排除。' },
+  flow_pull_9: { en: 'No tables selected.', 'zh-CN': '没有选中表。' },
+  flow_pull_10: { en: '--out requires a file path.', 'zh-CN': '--out 需要文件路径。' },
+  flow_pull_11: {
+    en: 'Refusing to replace custom or edited code.',
+    'zh-CN': '拒绝覆盖自定义或编辑过的代码。',
+  },
+  flow_pull_12: { en: 'Output changed during pull.', 'zh-CN': 'pull 期间目标文件已变化。' },
+
+  pg_restore_failed: {
+    en: 'Migration failed ({0}) and timeout restoration failed ({1}).',
+    'zh-CN': '迁移失败（{0}），恢复超时设置失败（{1}）。',
+  },
   model_relative_path: {
     en: 'Model path {0} must be relative to the project root and start with ./ or ../.',
     'zh-CN': '模型路径 {0} 必须相对于项目根目录，并以 ./ 或 ../ 开头。',

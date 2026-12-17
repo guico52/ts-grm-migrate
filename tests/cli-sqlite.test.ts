@@ -257,6 +257,75 @@ describe('CLI 端到端（SQLite）', () => {
     expect(await readdir(dir)).toEqual(['ts-grm-migrate.config.ts']);
   });
 
+  it('validate allows pending files and strict status rejects them without loading models or writing history', async () => {
+    const config = path.join(dir, 'readonly.mjs');
+    await writeFile(
+      config,
+      `export default ${JSON.stringify({
+        dialect: 'sqlite',
+        database: { file: dbFile },
+        models: ['./missing-model.ts'],
+        migrationsDir: path.join(dir, 'migrations'),
+      })};`,
+    );
+    await expect(runCli(['validate', '--config', config])).rejects.toThrow();
+    await runCli(['dev', '--create-only', '--config', configPath]);
+    expect(await runCli(['validate', '--config', config])).toBe(0);
+    expect(logs.join('\n')).toContain('Pending: 1');
+    expect(await runCli(['status', '--strict', '--config', config])).toBe(1);
+    expect(await runCli(['status', '--config', config])).toBe(0);
+    const db = new Database(dbFile);
+    expect(db.prepare("select name from sqlite_master where type='table'").all()).toEqual([]);
+    db.close();
+    expect(await runCli(['deploy', '--strict', '--config', configPath])).toBe(0);
+    expect(await runCli(['status', '--strict', '--config', config])).toBe(0);
+    const migrations = path.join(dir, 'migrations');
+    await appendFile(path.join(migrations, (await readdir(migrations))[0]!), '\n-- edited');
+    for (const args of [['validate'], ['status', '--strict']]) {
+      await expect(runCli([...args, '--config', config])).rejects.toThrow(/checksum mismatch/);
+    }
+  });
+
+  it('strict deploy reports committed IDs and fails on drift even with nothing pending', async () => {
+    expect(await runCli(['deploy', '--strict', '--config', configPath])).toBe(1);
+    expect(errors.join('\n')).toContain('No new migrations committed');
+    await runCli(['dev', '--create-only', '--config', configPath]);
+    const migrations = path.join(dir, 'migrations');
+    const file = (await readdir(migrations))[0]!;
+    await appendFile(path.join(migrations, file), '\ncreate table unexpected(id integer);');
+    expect(await runCli(['deploy', '--strict', '--config', configPath])).toBe(1);
+    expect(errors.join('\n')).toContain(`Already committed: ${file.slice(0, -4)}`);
+    expect(await runCli(['status', '--strict', '--config', configPath])).toBe(0);
+    expect(await runCli(['deploy', '--config', configPath])).toBe(0);
+    expect(await runCli(['validate', '--strict', '--config', configPath])).toBe(1);
+    expect(await runCli(['deploy', '--strict=false', '--config', configPath])).toBe(1);
+  });
+
+  it('emits a single JSON record for CI, with no SQL or raw driver diagnostics', async () => {
+    async function json(args: string[], exitCode: number, reason: string | null) {
+      logs.length = 0;
+      errors.length = 0;
+      expect(await runCli([...args, '--json', '--config', configPath])).toBe(exitCode);
+      expect(errors).toEqual([]);
+      expect(logs).toHaveLength(1);
+      expect(logs[0]).not.toContain(dir);
+      const data = JSON.parse(logs[0]!);
+      expect(data).toMatchObject({ exitCode, ok: exitCode === 0, reason });
+      return data;
+    }
+    await json(['validate'], 1, 'execution_error');
+    await json(['deploy', '--detail'], 1, 'invalid_options');
+    await runCli(['dev', '--create-only', '--config', configPath]);
+    const { pending } = await json(['validate'], 0, null);
+    expect(pending).toHaveLength(1);
+    expect((await json(['status', '--strict'], 1, 'pending')).pending).toEqual(pending);
+    expect((await json(['check'], 1, 'drift')).drift.length).toBeGreaterThan(0);
+    expect((await json(['deploy', '--strict'], 0, null)).applied).toEqual(pending);
+    await json(['check'], 0, null);
+    await appendFile(path.join(dir, 'migrations', `${pending[0]}.sql`), '\n-- edited');
+    expect((await json(['validate'], 1, 'history_error')).diagnostic).toBe('migrator_4');
+  });
+
   it('status：汇报已应用与待应用', async () => {
     await runCli(['dev', '--config', configPath]);
     logs.length = 0;

@@ -1,0 +1,67 @@
+import { DiagnosticError } from '../diagnostics/error.js';
+import type { SchemaDrift } from '../drift.js';
+import type { DeployResult, MigrationStatus } from '../migrator.js';
+import type { ParsedArgs } from './types.js';
+
+export type Report = (
+  result: MigrationStatus | DeployResult | { drift: readonly SchemaDrift[] },
+) => void;
+
+// Only expose structured fields. Driver errors, connection details, SQL and
+// drift descriptions can contain credentials or application data.
+export async function runJson(
+  args: ParsedArgs,
+  execute: (report: Report) => Promise<number>,
+  log: (message: string) => void,
+  progress: { applied: string[]; current?: string },
+): Promise<number> {
+  const { command, flags } = args;
+  const valid =
+    command !== undefined && ['check', 'validate', 'deploy', 'status'].includes(command);
+  const output: Record<string, unknown> = { command: valid ? command : null };
+  const start = Date.now();
+  let code = 1;
+  let reason = 'invalid_options';
+  if (valid && flags.get('json') === true && !flags.has('detail')) {
+    try {
+      code = await execute((result) => {
+        if ('pending' in result) {
+          output.applied = result.applied;
+          output.pending = result.pending;
+          reason = 'pending';
+        } else {
+          output.drift = result.drift.map(({ table }) => ({ table }));
+          if ('applied' in result) {
+            output.applied = result.applied;
+            output.skipped = result.skipped;
+          }
+          reason = 'drift';
+        }
+      });
+    } catch (error) {
+      reason = 'execution_error';
+      if (error instanceof DiagnosticError) {
+        output.diagnostic = error.key;
+        if (['migrator_4', 'migrator_5', 'migrator_6', 'history_order'].includes(error.key))
+          reason = 'history_error';
+      }
+    }
+  }
+  if (command === 'deploy') {
+    output.durationMs = Date.now() - start;
+    output.applied = progress.applied;
+    if (progress.current) {
+      output.failedAt = progress.current;
+      output.recovery = 'Inspect tgm status and the database before tgm resolve.';
+    }
+  }
+  log(
+    JSON.stringify({
+      ...output,
+      ok: code === 0,
+      exitCode: code,
+      reason: code === 0 ? null : reason,
+    }),
+  );
+  return code;
+}

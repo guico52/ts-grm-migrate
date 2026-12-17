@@ -31,7 +31,7 @@ npm install @ts-grm/core@0.0.13 @ts-grm/sql@0.0.13 pg
 npm install -D ts-grm-migrate@next
 ```
 
-- `@ts-grm/core` and `@ts-grm/sql` are **optional** peer dependencies: the main entry and CLI require the host to install them, while `ts-grm-migrate/ddl` does not. When used, both must share the **same version**. The verified range is `>=0.0.9 <0.0.14`; see [compatibility](docs/compatibility.md) before changing it.
+- `@ts-grm/core` and `@ts-grm/sql` are **optional** peer dependencies: the main entry and CLI require the host to install them, while `ts-grm-migrate/ddl` does not. When used, both must share the **same version**. The verified range for `0.1.0-alpha.11` is `>=0.0.9 <0.0.14`; see [compatibility](docs/compatibility.md) before changing it.
 - Install only the database driver you need; the supported drivers are listed below.
 - `@next` follows prereleases. Pin an exact version when reproducibility matters, for example `ts-grm-migrate@0.1.0-alpha.11`.
 - Run the installed CLI with `npx tgm`, or use `tgm` / `ts-grm-migrate` through your package manager.
@@ -166,7 +166,7 @@ Upstream ts-grm column metadata expresses neither column defaults nor auto-incre
 npm install -D ts-grm-patches@0.1.0
 ```
 
-`ts-grm-patches@0.1.0` requires both ts-grm peers at `0.0.13`. The broader `0.0.9`–`0.0.13` range applies to the migrator without the companion package.
+`ts-grm-patches@0.1.0` requires both ts-grm peers at `0.0.13`. The broader `0.0.9`–`0.0.13` range applies to `0.1.0-alpha.11` without the companion package.
 
 Then install the patch once, **before any `model(...)` definition**:
 
@@ -336,6 +336,18 @@ By default, the script starts SQL Server Developer and Oracle Free with Podman (
 Set `MSSQL_TEST_IMAGE` or `ORACLE_TEST_IMAGE` to select images. The first run needs network access and enough disk space. SQL Server Developer testing is subject to its license terms; the script starts it with `ACCEPT_EULA=Y`.
 
 You can also run `tests/server-integration.test.ts` against dedicated instances by setting `MSSQL_HOST/PORT/USER/PASSWORD/DATABASE` or `ORACLE_HOST/PORT/PASSWORD/DATABASE`. Oracle tests use SYSTEM to create temporary users, so SYSTEM needs permission to grant `DBMS_LOCK` to them. Those privileges are for test environments only. Integration tests skip when the corresponding `*_HOST` is unset.
+
+## Unreleased CI commands
+
+These commands require a build from this checkout. Keep the installation examples above for `0.1.0-alpha.11`. The development build also supports matching `@ts-grm/core@0.0.14` and `@ts-grm/sql@0.0.14` with optional `ts-grm-patches@0.4.3`.
+
+| Command | Failure conditions |
+| --- | --- |
+| `tgm validate` | Missing or modified applied files, history gaps or failed attempts. Pending files are allowed |
+| `tgm status --strict` | Any validation failure or pending file |
+| `tgm deploy --strict` | Deployment failure or remaining drift, even when no files were pending |
+
+All three commands and `check` support `--json`. See the [non-interactive deployment example](docs/migrations.md#github-actions).
 
 ## Commands
 

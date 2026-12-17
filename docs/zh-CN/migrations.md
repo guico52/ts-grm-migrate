@@ -126,3 +126,21 @@ npx tgm check       # 0：模型一致；1：有差异或发生错误
 支持的 CHECK 表达式能够在 catalog 格式变化后正确读回；其他表达式保守比较。SQLite 保留 NUMERIC 与 REAL affinity 的区别，读取 CHECK 和部分索引谓词，删除表时先删引用方。循环依赖的删表计划会被拒绝。模型不管理的特殊索引保留，但会改写其列或管理这些索引的操作会被拒绝。生成列、隐藏列及不支持的约束语义会明确报错，不会被降级成普通结构。
 
 本地锁使用 `proper-lockfile` 的原子目录与续期租约，进程崩溃后残留租约在 10 秒后过期。PostgreSQL 在同一 session 持锁并执行所有工作。SQLite 文件库额外按真实文件路径加锁，覆盖不同 checkout；原生 better-sqlite3 会自动提供文件名；没有 `name` 的程序化包装器须在 `SqliteSqlExecutor` 第二个构造参数传入数据库文件路径。不要手动删除仍被持有的租约目录。
+
+## GitHub Actions
+
+下例用于已完成依赖安装、配置了目标库且使用开发版 CLI 的部署作业。只在受信任的部署环境运行。SQLite 只读校验要求库文件已存在。
+
+```yaml
+steps:
+  - name: Validate migration history
+    run: npx --no-install tgm validate --json
+  - name: Apply migrations and check the resulting schema
+    run: npx --no-install tgm deploy --strict --json
+  - name: Confirm no pending files remain
+    run: npx --no-install tgm status --strict --json
+```
+
+`validate` 和 `status --strict` 不加载模型，也不创建历史表。部署前允许待应用文件，部署后才要求历史全部应用。严格部署在 SQL 提交后对账，发现差异时退出 1，已提交的迁移仍然生效。先检查 `applied` 和 `tgm check`，避免盲目重试。
+
+`status`、`validate`、`check` 和 `deploy` 的 `--json` 输出包含 `command`、`ok`、`exitCode` 和 `reason`。成功时退出 0，`reason` 为 null。失败时退出 1，原因是 `history_error`、`pending`、`drift`、`execution_error` 或 `invalid_options`。历史查询返回 `applied` 记录和 `pending` ID，部署成功执行并完成对账后返回本次提交的 ID、跳过数量和差异表名。发生执行错误时先用 `status` 核实已提交记录。不要与 `--detail` 同用。配置和模型代码应避免向 stdout 打印额外内容。

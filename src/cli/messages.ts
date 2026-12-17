@@ -12,6 +12,7 @@ Commands:
   deploy                       Apply pending migrations
   push                         Sync the database without migration history
   status                       Show migration status
+  validate                     Check history integrity, allowing pending files
   check                        Check model/database differences (exit 1 on drift)
   resolve --applied <id>       Mark a migration as applied
   resolve --rolled-back <id>   Mark a migration as rolled back
@@ -21,6 +22,8 @@ Options:
   --config <path>              Configuration file path
   --create-only                Generate SQL without applying it (dev)
   --dry-run                    Preview SQL without changes (push)
+  --json                       JSON output for status, validate, check or deploy (without --detail)
+  --strict                     Fail on pending files (status) or drift (deploy)
   --force                      Skip destructive-change confirmation
   --detail                     Show steps, SQL and lock information
   --lang <en|zh-CN>            Output language (overrides config)
@@ -39,6 +42,12 @@ Configuration files:
   seedFailed: (code: number) => `Seed failed (exit code ${code}).`,
   dataCondition: (table: string) =>
     `Existing data in ${table} must satisfy the new NOT NULL, key or CHECK constraints. SQL may fail; non-transactional DDL may partially apply.`,
+  strictOnly: '--strict is only supported by status and deploy.',
+  validHistory: (count: number) => `Migration history is valid. Pending: ${count}.`,
+  strictDrift: (ids: string) =>
+    ids
+      ? `Schema drift detected. Already committed: ${ids}.`
+      : 'Schema drift detected. No new migrations committed.',
   dryRunPush: 'Option --dry-run is only supported by push.',
   invalidLanguage: (value: string) => `Unsupported language "${value}". Use en or zh-CN.`,
   invalidOption: (flag: string) => `Option --${flag} does not take a value.`,
@@ -104,6 +113,10 @@ const zhCN = {
   seedFailed: (code: number) => `Seed 执行失败（退出码 ${code}）。`,
   dataCondition: (table: string) =>
     `${table} 的已有数据必须满足新的非空、键或 CHECK 约束。SQL 可能失败；非事务型 DDL 可能部分生效。`,
+  strictOnly: '--strict 仅支持 status 和 deploy。',
+  validHistory: (count: number) => `迁移历史校验通过，待应用 ${count} 个迁移。`,
+  strictDrift: (ids: string) =>
+    ids ? `检测到结构差异，已提交的迁移：${ids}。` : '检测到结构差异，本次未提交新迁移。',
   dryRunPush: '--dry-run 仅支持 push。',
   usage: `ts-grm-migrate — ts-grm 的数据库迁移工具
 
@@ -116,6 +129,7 @@ const zhCN = {
   deploy                       应用待处理迁移
   push                         同步数据库，不记录迁移历史
   status                       查看迁移状态
+  validate                     只读校验迁移历史，允许待应用文件
   check                        检查模型与数据库差异（有差异时退出码为 1）
   resolve --applied <id>       标记迁移已应用
   resolve --rolled-back <id>   标记迁移已回滚
@@ -125,6 +139,8 @@ const zhCN = {
   --config <path>              配置文件路径
   --create-only                仅生成 SQL，不应用迁移（dev）
   --dry-run                    预览 SQL，不修改数据库（push）
+  --json                       结构化输出（status、validate、check、deploy，不能与 --detail 同用）
+  --strict                     待应用文件（status）或结构差异（deploy）导致失败
   --force                      跳过破坏性变更确认
   --detail                     显示执行步骤、SQL 和锁信息
   --lang <en|zh-CN>            输出语言（覆盖配置）

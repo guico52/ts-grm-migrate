@@ -3,6 +3,12 @@ import { SqliteDdlGenerator } from './ddl/sqlite.js';
 import type { DdlGenerator } from './ddl.js';
 import { asError, DiagnosticAggregateError, diagnostic, formatError } from './diagnostics/error.js';
 import type { Diff } from './diff/types.js';
+import { SchemaDiffer } from './differ.js';
+import type { SchemaDrift } from './drift.js';
+import { describeDiff } from './drift.js';
+import { isConfirmedRollback, type SqlExecutor } from './executor.js';
+import type { Introspector } from './introspector.js';
+import { acquireProcessLock } from './lock.js';
 /**
  * Migrator —— 迁移应用器：文件扫描 → 与历史比对 → 按序执行 → 记录。
  *
@@ -22,12 +28,7 @@ import type { Diff } from './diff/types.js';
  *
  * 交互层（破坏性操作确认）不在这里 —— `Diff.destructive` 由 CLI 层使用。
  */
-import { SchemaDiffer } from './differ.js';
-import type { SchemaDrift } from './drift.js';
-import { describeDiff } from './drift.js';
-import { isConfirmedRollback, type SqlExecutor } from './executor.js';
-import type { Introspector } from './introspector.js';
-import { acquireProcessLock } from './lock.js';
+import { assertQuery, filePolicy } from './policy.js';
 import type { Schema } from './schema/model.js';
 import type {
   AppliedMigration,
@@ -203,6 +204,7 @@ export class Migrator {
   async deploy(): Promise<DeployResult> {
     return await this._withLocks(true, async () => {
       const { files, pending } = await this._validatedHistory();
+      for (const file of pending) filePolicy(file.sql, this._options.ddl.dialect);
       const appliedNow: Array<string> = [];
       for (const file of pending) {
         await this._applyOne(file);
@@ -242,25 +244,7 @@ export class Migrator {
       const sql = toSqlFile(this._options.ddl.statements(diff, { from, to }));
       this._warnDataConditions(diff);
       if (!options.createOnly) await this._confirmIfNeeded(diff);
-      // 新 id 要排在所有已有时间戳之后，即使系统时钟回拨。
-      let time = Date.now();
-      for (const file of existing) {
-        const match = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{3})?(?:_|$)/.exec(file.id);
-        if (match) {
-          const previous = Date.UTC(
-            +match[1]!,
-            +match[2]! - 1,
-            +match[3]!,
-            +match[4]!,
-            +match[5]!,
-            +match[6]!,
-            +(match[7] ?? 0),
-          );
-          // 旧的只到秒的 id（含 slug）必须排在新 id 之前。
-          time = Math.max(time, previous + (match[7] ? 1 : 1000));
-        }
-      }
-      const id = generateMigrationId(new Date(time), options.name ?? '');
+      const id = nextMigrationId(existing, options.name ?? '');
       const file: MigrationFile = { id, sql, checksum: checksumOf(sql), sortKey: id };
 
       await this._options.files.write(file);
@@ -294,18 +278,34 @@ export class Migrator {
     });
   }
 
-  /** 迁移状态（只读，不加锁，不改库） */
+  /** Validate the same history snapshot used by deploy, without locks or writes. */
+  async validate(): Promise<MigrationStatus> {
+    const { applied, pending } = await this._validatedHistory();
+    return this._status(applied, pending);
+  }
+
+  /** 保留未校验的状态查询，方便检查失败记录。 */
   async status(): Promise<MigrationStatus> {
     const files = await this._options.files.listFiles();
     const applied = await this._effectiveApplied();
     const appliedIds = new Set(applied.map((a) => a.id));
+    return this._status(
+      applied,
+      files.filter((f) => !appliedIds.has(f.id)),
+    );
+  }
+
+  private _status(
+    applied: ReadonlyArray<AppliedMigration>,
+    pending: ReadonlyArray<MigrationFile>,
+  ): MigrationStatus {
     return {
       applied: applied.map((a) => ({
         id: a.id,
         appliedAt: a.appliedAt,
         failed: a.failed,
       })),
-      pending: files.filter((f) => !appliedIds.has(f.id)).map((f) => f.id),
+      pending: pending.map((f) => f.id),
     };
   }
 
@@ -348,6 +348,7 @@ export class Migrator {
   // ---- 内部 ----------------------------------------------------------------
 
   private async _validatedHistory(): Promise<{
+    applied: ReadonlyArray<AppliedMigration>;
     files: ReadonlyArray<MigrationFile>;
     pending: ReadonlyArray<MigrationFile>;
   }> {
@@ -377,7 +378,7 @@ export class Migrator {
       else if (gap !== undefined) throw diagnostic('history_order', gap);
     }
     const pending = files.filter((f) => !appliedById.has(f.id));
-    return { files, pending };
+    return { files, pending, applied };
   }
 
   /** 再 introspect 一次并与模型对比（空 = 一致） */
@@ -475,6 +476,7 @@ export class Migrator {
     // 持久化的标记能挺过进程退出、连接丢失和 DDL 隐式提交。
     // failed 同时表示未完成的尝试：只有 resolve 能解除阻塞。
     const language = this._options.driftLanguage ?? 'en';
+    const policy = filePolicy(file.sql, this._options.ddl.dialect);
     await this._options.history.markFailed(
       file.id,
       formatError(diagnostic('migrator_started'), language),
@@ -483,11 +485,17 @@ export class Migrator {
     this._options.onProgress?.({ kind: 'migration-start', id: file.id });
     this._options.onProgress?.({ kind: 'sql', sql: file.sql });
     try {
+      await assertQuery(this._options.executor, policy.before, 'before');
       let completed = false;
-      await this._options.executor.executeStatements([file.sql], async (connection) => {
-        await this._options.history.recordApplied(file, connection);
-        completed = true;
-      });
+      await this._options.executor.executeStatements(
+        [file.sql],
+        async (connection) => {
+          await assertQuery(connection, policy.after, 'after');
+          await this._options.history.recordApplied(file, connection);
+          completed = true;
+        },
+        policy,
+      );
       if (!completed) throw diagnostic('migrator_7');
       this._options.onProgress?.({ kind: 'migration-applied', id: file.id });
     } catch (e) {
@@ -652,4 +660,26 @@ function failureLogs(
       ? 'The executor rolled back the transaction.'
       : 'Non-transactional DDL may have partially applied; inspect the database before resolving the migration.',
   ].join('\n');
+}
+
+export function nextMigrationId(existing: readonly MigrationFile[], name: string) {
+  // 新 id 要排在所有已有时间戳之后，即使系统时钟回拨。
+  let time = Date.now();
+  for (const file of existing) {
+    const match = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{3})?(?:_|$)/.exec(file.id);
+    if (match) {
+      const previous = Date.UTC(
+        +match[1]!,
+        +match[2]! - 1,
+        +match[3]!,
+        +match[4]!,
+        +match[5]!,
+        +match[6]!,
+        +(match[7] ?? 0),
+      );
+      // 旧的只到秒的 id（含 slug）必须排在新 id 之前。
+      time = Math.max(time, previous + (match[7] ? 1 : 1000));
+    }
+  }
+  return generateMigrationId(new Date(time), name);
 }

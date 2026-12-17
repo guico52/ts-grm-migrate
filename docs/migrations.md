@@ -126,3 +126,21 @@ There is deliberately no shadow database. Replaying a second database would add 
 Supported CHECK expressions round-trip through catalog formatting; other expressions are compared conservatively. SQLite retains NUMERIC affinity separately from REAL, reads CHECK constraints and partial index predicates, and drops referencing tables before their parents. Cyclic table drops are rejected. Special indexes are retained outside model index management, but operations that could rewrite their columns or manage those indexes are rejected. Generated/hidden columns and unsupported constraint semantics are rejected rather than flattened into ordinary structures.
 
 Local locks use atomic renewable directory leases (`proper-lockfile`); crashed leases expire after 10 seconds. PostgreSQL holds the lock and runs all work on the same session. SQLite file databases additionally lock the canonical file path across checkouts; Native better-sqlite3 filenames are detected automatically; wrappers without a `name` must supply the file path as the second `SqliteSqlExecutor` constructor argument. Never remove a live lease manually.
+
+## GitHub Actions
+
+Use these steps in a trusted deployment job after installing dependencies, configuring the target and installing the development CLI. Read-only SQLite validation requires an existing database file.
+
+```yaml
+steps:
+  - name: Validate migration history
+    run: npx --no-install tgm validate --json
+  - name: Apply migrations and check the resulting schema
+    run: npx --no-install tgm deploy --strict --json
+  - name: Confirm no pending files remain
+    run: npx --no-install tgm status --strict --json
+```
+
+`validate` and `status --strict` neither import models nor create history tables. Allow pending files before deployment and require none afterwards. Strict deployment checks drift after commit. Exit 1 on drift leaves committed migrations in place. Inspect `applied` and run `tgm check` before retrying.
+
+For `status`, `validate`, `check` and `deploy`, `--json` includes `command`, `ok`, `exitCode` and `reason`. Success returns 0 with a null reason. Failure returns 1 with `history_error`, `pending`, `drift`, `execution_error` or `invalid_options`. History queries include applied records and pending IDs. After reconciliation, deployment reports newly committed IDs, skipped count and affected table names. On execution errors inspect `status` for partial progress. Avoid stdout logging in configuration and model files. The CLI rejects `--detail` with `--json`.

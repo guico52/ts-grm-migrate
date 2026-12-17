@@ -8,7 +8,7 @@
  */
 
 import { lookup } from 'node:dns/promises';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -115,6 +115,21 @@ describePg('CLI 端到端（真实数据库）', () => {
     expect(code).toBe(0);
     expect(logs.join('\n')).toMatch(/Generated and applied migration \d{17}_init/);
     expect(await tables()).toEqual(['author', 'book', 'book_tag_mapping', 'tag']);
+  });
+
+  it('checks history before deployment and fails strict deployment on drift', async () => {
+    expect(await runCli(['validate', '--config', configPath])).toBe(0);
+    expect(
+      (await pool.query('select nspname from pg_namespace where nspname=$1', [schemaName])).rows,
+    ).toEqual([]);
+    expect(await runCli(['deploy', '--strict', '--config', configPath])).toBe(1);
+    await runCli(['dev', '--create-only', '--config', configPath]);
+    expect(await runCli(['validate', '--config', configPath])).toBe(0);
+    expect(await runCli(['status', '--strict', '--config', configPath])).toBe(1);
+    expect(await runCli(['deploy', '--strict', '--config', configPath])).toBe(0);
+    const dirPath = path.join(dir, 'migrations');
+    await appendFile(path.join(dirPath, (await readdir(dirPath))[0]!), '\n-- edited');
+    await expect(runCli(['validate', '--config', configPath])).rejects.toThrow(/checksum mismatch/);
   });
 
   it('check does not initialize a missing target schema or history', async () => {

@@ -19,6 +19,7 @@ export interface SqlExecutor extends SqlQueryable {
   executeStatements(
     statements: ReadonlyArray<string>,
     complete?: MigrationCompletion,
+    policy?: import('./policy.js').FilePolicy,
   ): Promise<void>;
 
   /**

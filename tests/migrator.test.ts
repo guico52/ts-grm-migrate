@@ -193,6 +193,7 @@ describe('Migrator', () => {
     await expect(makeMigrator().dev({})).rejects.toThrow(/checksum mismatch/);
     await rm(path.join(dir, 'migrations', 'init.sql'));
     await expect(makeMigrator().dev({})).rejects.toThrow(/missing from disk/);
+    await expect(makeMigrator().validate()).rejects.toThrow(/missing from disk/);
     expect(executor.executed).toEqual([]);
   });
 
@@ -298,6 +299,7 @@ describe('Migrator', () => {
     markApplied(later);
     await writeMigration('001', 'select 1;');
     await expect(makeMigrator().deploy()).rejects.toThrow(/continuous prefix/);
+    await expect(makeMigrator().validate()).rejects.toThrow(/continuous prefix/);
     expect(executor.executed).toEqual([]);
   });
 
@@ -307,6 +309,7 @@ describe('Migrator', () => {
     await expect(makeMigrator().push({ dryRun: true })).rejects.toThrow(/Pending migrations/);
     await history.markFailed(file.id, 'failed');
     await expect(makeMigrator().push()).rejects.toThrow(/attempts failed/);
+    await expect(makeMigrator().validate()).rejects.toThrow(/attempts failed/);
     expect(executor.executed).toEqual([]);
   });
 
