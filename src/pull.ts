@@ -1,0 +1,201 @@
+import { link, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import type { MigrateConfig } from './config.js';
+import { diagnostic } from './diagnostics/error.js';
+import { createRuntime } from './runtime.js';
+import type { Column, Schema, Table } from './schema/model.js';
+import { checksumOf, DEFAULT_HISTORY_TABLE } from './store.js';
+
+function identifier(input: string, upper = false) {
+  if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(input)) throw diagnostic('flow_pull_1', input);
+  const value = input.toLowerCase().replace(/_+(\w)/g, (_, ch: string) => ch.toUpperCase());
+  return upper ? value[0]!.toUpperCase() + value.slice(1) : value;
+}
+function scalar(c: Column) {
+  const t = c.type.toLowerCase();
+  if (/^(integer|int|int4|number\(10\))$/.test(t)) return 'i32()';
+  if (/^(bigint|int8|number\(19\))$/.test(t)) return 'i64()';
+  if (/^smallint$/.test(t)) return 'i16()';
+  if (/^(bool|boolean)$/.test(t)) return 'bool()';
+  if (t === 'text') return 'text()';
+  if (/^(real|float4)$/.test(t)) return 'f32()';
+  if (/^(double precision|float8|double)$/.test(t)) return 'f64()';
+  if (/^(datetime|timestamp|timestamp without time zone|datetime2)$/.test(t)) return 'dt()';
+  const str = t.match(/^n?varchar2?\((\d+)\)$/);
+  if (str) return `str(${str[1]})`;
+  const num = t.match(/^(?:numeric|decimal|number)\((\d+),\s*(\d+)\)$/);
+  if (num) return `num(${num[1]}, ${num[2]})`;
+  throw diagnostic('flow_pull_2', c.name, c.type);
+}
+const pk = (t: Table) => t.constraints.find((c) => c.kind === 'PRIMARY_KEY')?.columns;
+const refs = (t: Table) => t.constraints.filter((c) => c.kind === 'FOREIGN_KEY');
+export function renderModels(schema: Schema, names: Readonly<Record<string, string>> = {}) {
+  const warnings: string[] = [];
+  const tables = new Map(schema.tables.map((t) => [t.name, t]));
+  const symbols = new Map<string, string>();
+  const links = new Set<string>();
+  const fields = new Map<string, string[]>();
+  const symbol = (name: string) => symbols.get(name)!;
+  for (const t of schema.tables) {
+    const name = Object.hasOwn(names, t.name) ? names[t.name]! : identifier(t.name, true);
+    if (!/^[A-Z][A-Za-z0-9]*$/.test(name) || [...symbols.values()].includes(name))
+      throw diagnostic('flow_pull_3', name);
+    symbols.set(t.name, name);
+    fields.set(t.name, []);
+  }
+  for (const t of schema.tables) {
+    const [a, b] = refs(t);
+    const key = pk(t);
+    if (
+      a &&
+      b &&
+      refs(t).length === 2 &&
+      t.columns.length === 2 &&
+      key?.length === 2 &&
+      a.columns.length === 1 &&
+      b.columns.length === 1 &&
+      a.columns[0] !== b.columns[0] &&
+      a.referencedTable !== b.referencedTable &&
+      tables.has(a.referencedTable) &&
+      tables.has(b.referencedTable)
+    ) {
+      const [left, right] = key[0] === a.columns[0] ? [a, b] : [b, a];
+      const prop = identifier(t.name);
+      fields
+        .get(left.referencedTable)!
+        .push(
+          `${prop} = prop.m2m(${symbol(right.referencedTable)}).joinTable(${JSON.stringify({ name: t.name, joinThisColumns: left.columns, joinTargetColumns: right.columns })});`,
+        );
+      links.add(t.name);
+      warnings.push(`Review inferred join table ${t.name} and its cascade rules.`);
+    }
+  }
+  const lines = ["import { model, prop } from '@ts-grm/core';", ''];
+  for (const t of schema.tables) {
+    if (links.has(t.name)) continue;
+    const key = pk(t);
+    if (key?.length !== 1) throw diagnostic('flow_pull_4', t.name);
+    const props = fields.get(t.name)!;
+    const mapped = new Map<string, string>();
+    for (const c of t.columns) {
+      const fk = refs(t).filter((f) => f.columns.includes(c.name));
+      let field = identifier(c.name),
+        value: string;
+      if (fk.length) {
+        const ref = fk[0]!;
+        const parent = tables.get(ref.referencedTable);
+        if (
+          fk.length !== 1 ||
+          !parent ||
+          links.has(parent.name) ||
+          ref.columns.length !== 1 ||
+          ref.referencedColumns[0] !== pk(parent)?.[0] ||
+          key.includes(c.name) ||
+          !['NO_ACTION', 'CASCADE', 'SET_NULL'].includes(ref.onDelete)
+        )
+          throw diagnostic('flow_pull_5', t.name, c.name, ref.referencedTable);
+        field = field.replace(/Id$/, '') || field;
+        value = `m2o(${symbol(parent.name)}).joinColumns(${JSON.stringify({ columns: ref.columns, cascade: ref.cascade })})`;
+      } else value = scalar(c);
+      if (field === 'constructor' || props.some((p) => p.startsWith(`${field} =`)))
+        throw diagnostic('flow_pull_6', t.name, field);
+      mapped.set(c.name, field);
+      props.push(`${field} = prop.${value}${c.nullable ? '.nullable()' : ''};`);
+      if (c.autoIncrement || c.default !== undefined || c.comment)
+        warnings.push(`Review default, identity or comment on ${t.name}.${c.name}.`);
+    }
+    if (t.indexes.length || t.constraints.some((c) => c.kind === 'CHECK'))
+      warnings.push(`Review indexes and CHECK constraints on ${t.name}.`);
+    const unique = t.constraints
+      .filter((c) => c.kind === 'UNIQUE')
+      .map((c) => `.unique(${c.columns.map((n) => JSON.stringify(mapped.get(n))).join(', ')})`)
+      .join('');
+    lines.push(
+      `export const ${symbol(t.name)} = model(${JSON.stringify(symbol(t.name))}, ${JSON.stringify(mapped.get(key[0]!))}, class {`,
+      ...props.map((f) => `  ${f}`),
+      `}, ctx => ctx.table(${JSON.stringify(t.name)})${unique});`,
+      '',
+    );
+  }
+  return { source: lines.join('\n'), warnings };
+}
+
+export async function pull(
+  config: MigrateConfig,
+  cwd: string,
+  flags: ReadonlyMap<string, string | true>,
+  log: (s: string) => void,
+) {
+  const selection = flags.get('tables');
+  const schema = flags.get('schema') ?? config.schema;
+  if (selection === true || schema === true) throw diagnostic('flow_pull_7');
+  const runtime = await createRuntime({ ...config, schema }, cwd, { readOnly: true });
+  try {
+    const refs: string[] = [];
+    const requested = selection?.split(',').map((x) => x.trim());
+    const all = await runtime.introspector.introspect({
+      excludeTables: [...(config.excludeTables ?? []), DEFAULT_HISTORY_TABLE],
+      onExcludedReference: (a, b) => refs.push(`${a} → ${b}`),
+    });
+    if (requested)
+      for (const name of requested)
+        if (!all.tables.some((t) => t.name === name)) throw diagnostic('flow_pull_8', name);
+    const tables = all.tables.filter((t) => !requested || requested.includes(t.name));
+    if (!tables.length) throw diagnostic('flow_pull_9');
+    const { warnings, source } = renderModels({ tables }, config.modelNames);
+    for (const item of [...refs, ...warnings]) log(`REVIEW ${item}`);
+    const output = flags.get('out');
+    if (output === true) throw diagnostic('flow_pull_10');
+    if (!output) {
+      log(source);
+      return 0;
+    }
+    const dest = path.resolve(cwd, output);
+    const content = `// tgm-generated ${checksumOf(source)}\n${source}`;
+    const old = await readFile(dest, 'utf8').catch((e) => {
+      if (e.code === 'ENOENT') return undefined;
+      throw e;
+    });
+    if (old === content) {
+      log('No changes.');
+      return 0;
+    }
+    if (old !== undefined) {
+      const first = old.indexOf('\n');
+      if (
+        first < 0 ||
+        old.slice(0, first) !== `// tgm-generated ${checksumOf(old.slice(first + 1))}`
+      )
+        throw diagnostic('flow_pull_11');
+      log(
+        old
+          .split('\n')
+          .map((l) => `- ${l}`)
+          .join('\n'),
+      );
+    }
+    log(
+      content
+        .split('\n')
+        .map((l) => `+ ${l}`)
+        .join('\n'),
+    );
+    if (!flags.has('write')) return 0;
+    await mkdir(path.dirname(dest), { recursive: true });
+    const tmp = await mkdtemp(path.join(path.dirname(dest), '.tgm-pull-'));
+    try {
+      const file = path.join(tmp, 'model');
+      await writeFile(file, content);
+      if (old === undefined) await link(file, dest);
+      else {
+        if ((await readFile(dest, 'utf8')) !== old) throw diagnostic('flow_pull_12');
+        await import('node:fs/promises').then((fs) => fs.rename(file, dest));
+      }
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+    return 0;
+  } finally {
+    await runtime.close();
+  }
+}

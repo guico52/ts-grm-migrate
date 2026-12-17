@@ -83,6 +83,8 @@ jobs:
         run: corepack yarn test:package 0.0.13
       - name: Verify clean package install with current ORM peer
         run: corepack yarn test:package 0.0.14
+      - name: Verify upgrade from published alpha and database-first workflow
+        run: corepack yarn test:upgrade
 
   databases:
     name: Databases (${{ matrix.suite }})

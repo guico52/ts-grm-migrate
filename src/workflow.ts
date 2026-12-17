@@ -8,6 +8,7 @@ import { describeDiff } from './drift.js';
 import { acquireProcessLock } from './lock.js';
 import { nextMigrationId, toSqlFile } from './migrator.js';
 import { inspectRisks, planRisks } from './planner.js';
+import { pull } from './pull.js';
 import { renameSchema } from './rename.js';
 import { replayTarget } from './replay.js';
 import {
@@ -38,7 +39,7 @@ export async function actual(runtime: Runtime, config: MigrateConfig) {
   });
 }
 
-export const workflowCommands = ['verify', 'generate', 'diff', 'history', 'plan', 'create'];
+export const workflowCommands = ['pull', 'verify', 'generate', 'diff', 'history', 'plan', 'create'];
 export async function workflow(
   command: string,
   flags: ReadonlyMap<string, true | string>,
@@ -56,6 +57,7 @@ export async function workflow(
     return differences.length;
   };
   const allowed: Record<string, string[]> = {
+    pull: ['tables', 'schema', 'out', 'write'],
     verify: ['target', 'init-snapshot'],
     generate: ['name', 'preview', 'from', 'interactive'],
     plan: ['offline'],
@@ -68,6 +70,7 @@ export async function workflow(
       throw diagnostic('flow_workflow_3', key, command);
   const lock = await acquireProcessLock(path.resolve(cwd, config.lockPath ?? DEFAULT_LOCK_PATH));
   try {
+    if (command === 'pull') return await pull(config, cwd, flags, log);
     const base = flags.get('from');
     if (base !== undefined && (!flags.has('preview') || typeof base !== 'string'))
       throw diagnostic('flow_workflow_8');

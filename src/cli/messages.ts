@@ -6,6 +6,7 @@ const en = {
 Usage: tgm <command> [options]
 
 Commands:
+  pull [--tables A,B]          Preview models [--out path --write]
   create -n <name> [--rollback] Create SQL and optional manual recovery file
   plan [--offline]             Preview SQL and data risks
   generate [-n <name>]         Generate offline SQL and snapshot (--preview)
@@ -129,6 +130,7 @@ const zhCN = {
 用法: tgm <命令> [选项]
 
 命令:
+  pull [--tables A,B]          预览反向模型 [--out path --write]
   create -n <name> [--rollback] 创建 SQL 和可选的手工回退文件
   plan [--offline]             预览 SQL 与数据风险
   generate [-n <name>]         离线生成 SQL 和快照（--preview 预览）
