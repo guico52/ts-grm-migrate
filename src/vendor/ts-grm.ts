@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { findPackageJSON } from 'node:module';
 import type { CascadeType, ScalarType, SqlClient, spi } from '@ts-grm/core';
 /**
  * ts-grm 依赖的唯一入口（适配层）。
@@ -146,12 +148,87 @@ export interface SqlClientImplementor extends SqlClient {
  */
 export async function createSchema(client: SqlClient): Promise<ReadonlyArray<TableDef>> {
   const schema = await client.createSchema();
-  const tableDefs = (schema as unknown as { readonly tableDefs?: ReadonlyArray<TableDef> })
-    .tableDefs;
-  if (tableDefs == null) {
-    throw diagnostic('vendor_ts_grm_1');
+  const defs = (schema as unknown as { tableDefs?: unknown } | null)?.tableDefs;
+  if (!Array.isArray(defs)) throw metadataError('tableDefs');
+  for (const [i, table] of defs.entries()) {
+    const path = `tableDefs[${i}]`;
+    if (
+      !named(table) ||
+      !Array.isArray(table.columns) ||
+      !table.columns.length ||
+      !Array.isArray(table.constraints)
+    ) {
+      throw metadataError(path);
+    }
+    for (const [j, column] of table.columns.entries()) {
+      if (
+        !named(column) ||
+        typeof column.type?.kind !== 'string' ||
+        typeof column.nullable !== 'boolean'
+      ) {
+        throw metadataError(`${path}.columns[${j}]`);
+      }
+    }
+    for (const [j, constraint] of table.constraints.entries()) {
+      const location = `${path}.constraints[${j}]`;
+      switch (constraint?.kind) {
+        case 'CHECK':
+          if (
+            !named(constraint.column) ||
+            !Array.isArray(constraint.values) ||
+            !constraint.values.every((v: unknown) => typeof v === 'string' || typeof v === 'number')
+          )
+            throw metadataError(location);
+          break;
+        case 'PRIMARY_KEY':
+        case 'UNIQUE':
+        case 'FOREIGN_KEY':
+          if (
+            !Array.isArray(constraint.columns) ||
+            !constraint.columns.length ||
+            !constraint.columns.every(named)
+          )
+            throw metadataError(location);
+          if (
+            constraint.kind === 'FOREIGN_KEY' &&
+            (!Array.isArray(constraint.referencedColumns) ||
+              constraint.referencedColumns.length !== constraint.columns.length ||
+              !constraint.referencedColumns.every(
+                (c: ColumnDef) => named(c) && named(c.declaringTable),
+              ))
+          )
+            throw metadataError(location);
+          break;
+        default:
+          throw metadataError(location);
+      }
+    }
   }
-  return tableDefs;
+  return defs;
+}
+
+function named(value: unknown): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'name' in value &&
+    typeof value.name === 'string' &&
+    value.name.length > 0
+  );
+}
+
+// Resolve versions only on error. Package exports do not expose package.json.
+function metadataError(location: string): Error {
+  function version(name: string): string {
+    try {
+      const file = findPackageJSON(name, import.meta.url);
+      if (file) return JSON.parse(readFileSync(file, 'utf8')).version;
+    } catch {
+      // Preserve the contract error even if the package metadata cannot be read.
+    }
+    return '?';
+  }
+  return diagnostic('vendor_ts_grm_1', location, version('@ts-grm/core'), version('@ts-grm/sql'));
 }
 
 /** 上游 0.0.13 把 FLOAT 拼成了 flat；修正只放在上游适配边界这一处。

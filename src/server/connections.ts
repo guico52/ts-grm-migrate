@@ -13,7 +13,7 @@ import { ServerSql } from './sql.js';
 export async function openSqlServer(database: DatabaseConfig, schema: string, readOnly = false) {
   let runtime: typeof import('mssql');
   try {
-    runtime = await import('mssql');
+    runtime = (await import('mssql')).default;
   } catch {
     throw diagnostic('server_connections_1');
   }

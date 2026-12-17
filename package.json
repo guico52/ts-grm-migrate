@@ -46,8 +46,8 @@
     "test:postgres-mysql": "bash scripts/test-postgres-mysql.sh"
   },
   "peerDependencies": {
-    "@ts-grm/core": ">=0.0.9 <0.0.14",
-    "@ts-grm/sql": ">=0.0.9 <0.0.14",
+    "@ts-grm/core": ">=0.0.9 <0.0.15",
+    "@ts-grm/sql": ">=0.0.9 <0.0.15",
     "better-sqlite3": ">=11",
     "mssql": ">=12",
     "mysql2": ">=3",

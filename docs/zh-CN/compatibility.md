@@ -4,15 +4,18 @@
 
 安装要求和数据库支持表见 [README](README.md)。这里解释 `@ts-grm/core` / `@ts-grm/sql` peer 范围的依据，以及如何重新验证它。
 
-两个 ts-grm 包必须同版。当前支持 `>=0.0.9 <0.0.14`；`0.0.9` 是完整模型类型检查和本地测试通过的最低版本。`0.0.1`–`0.0.8` 缺少测试模型所需的 API，不列入支持范围。不要仅凭本地 checkout 的版本号扩大范围：验证应安装 npm 上的发布产物。
+**未发布的工作区版本**已用 npm 的 ts-grm `0.0.14` 和 `ts-grm-patches@0.4.3` 通过独立安装、类型检查、本地测试及 PostgreSQL 17、MySQL 8.4、SQL Server 2022、Oracle Free 23 的隔离测试。已发布的 `0.1.0-alpha.11` 仍要求 ts-grm 低于 `0.0.14`。下列命令中的 `TS_GRM_TEST_VERSION` 也可设为 `0.0.14` 复测该组合。
+
+两个 ts-grm 包必须同版。当前支持 `>=0.0.9 <0.0.15`；`0.0.9` 是完整模型类型检查和本地测试通过的最低版本。`0.0.1`–`0.0.8` 缺少测试模型所需的 API，不列入支持范围。不要仅凭本地 checkout 的版本号扩大范围：验证应安装 npm 上的发布产物。
 
 `0.0.9` 和 `0.0.13` 已进行独立安装包测试，并在 PostgreSQL 17、MySQL 8.4、SQL Server 2022、Oracle Free 23 上验证。中间版本通过类型检查和本地测试，但没有逐一跑完所有真实数据库组合。每次扩大 peer 范围，都应重新验证最低和最高目标版本。
 
 ```sh
 corepack yarn install --immutable
-corepack yarn test:compat 0.0.9 0.0.13
+corepack yarn test:compat 0.0.9 0.0.13 0.0.14
 corepack yarn test:package 0.0.9
 corepack yarn test:package 0.0.13
+corepack yarn test:package 0.0.14
 TS_GRM_TEST_VERSION=0.0.9 corepack yarn test:postgres-mysql
 TS_GRM_TEST_VERSION=0.0.9 corepack yarn test:servers
 ```

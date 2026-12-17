@@ -320,9 +320,9 @@ export const diagnostics = {
       '修改已有列 {0} 的自增策略需要手动迁移（手动添加或删除 GENERATED ... AS IDENTITY，再使用 tgm resolve --applied <id>）。',
   },
   vendor_ts_grm_1: {
-    en: 'ts-grm createSchema() did not return structured table definitions (tableDefs is missing). The upstream schema implementation may have changed; check src/vendor/ts-grm.ts.',
+    en: 'Invalid ts-grm schema at {0} (@ts-grm/core@{1}, @ts-grm/sql@{2}). Check the adapter in src/vendor/ts-grm.ts.',
     'zh-CN':
-      'ts-grm createSchema() 未返回结构化表定义（缺少 tableDefs）。上游的 schema 实现可能已改变，请检查 src/vendor/ts-grm.ts。',
+      'ts-grm 返回的表定义在 {0} 处无效（@ts-grm/core@{1}，@ts-grm/sql@{2}）。请检查 src/vendor/ts-grm.ts 中的适配逻辑。',
   },
   executor_sqlserver_1: {
     en: 'SQL Server statement failed and rollback could not be confirmed: {0}',

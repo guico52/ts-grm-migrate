@@ -4,15 +4,18 @@ English | [简体中文](zh-CN/compatibility.md)
 
 See the [README](../README.md) for installation requirements and database support. This page explains the `@ts-grm/core` / `@ts-grm/sql` peer range and how to revalidate it.
 
-The two ts-grm packages must use the same version. The supported range is `>=0.0.9 <0.0.14`; `0.0.9` is the minimum version that passed full model type checking and local tests. Versions `0.0.1`–`0.0.8` lack APIs required by the test models and are excluded. Do not expand the range based only on a local checkout: install the artifacts published to npm for verification.
+The **unreleased workspace build** passed clean installation, type checks, local tests and isolated PostgreSQL 17, MySQL 8.4, SQL Server 2022 and Oracle Free 23 tests with the npm releases of ts-grm `0.0.14` and `ts-grm-patches@0.4.3`. The published `0.1.0-alpha.11` still requires ts-grm below `0.0.14`. Set `TS_GRM_TEST_VERSION=0.0.14` in the database commands below to reproduce this combination.
+
+The two ts-grm packages must use the same version. The supported range is `>=0.0.9 <0.0.15`; `0.0.9` is the minimum version that passed full model type checking and local tests. Versions `0.0.1`–`0.0.8` lack APIs required by the test models and are excluded. Do not expand the range based only on a local checkout: install the artifacts published to npm for verification.
 
 Versions `0.0.9` and `0.0.13` passed isolated package tests and were verified against PostgreSQL 17, MySQL 8.4, SQL Server 2022, and Oracle Free 23. Intermediate versions passed type checking and local tests but have not each been tested against every real database combination. Revalidate both the minimum and maximum target versions when expanding the peer range.
 
 ```sh
 corepack yarn install --immutable
-corepack yarn test:compat 0.0.9 0.0.13
+corepack yarn test:compat 0.0.9 0.0.13 0.0.14
 corepack yarn test:package 0.0.9
 corepack yarn test:package 0.0.13
+corepack yarn test:package 0.0.14
 TS_GRM_TEST_VERSION=0.0.9 corepack yarn test:postgres-mysql
 TS_GRM_TEST_VERSION=0.0.9 corepack yarn test:servers
 ```

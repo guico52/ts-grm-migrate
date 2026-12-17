@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { patchVersionFor } from './patch-version.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const version = process.argv[2] ?? '0.0.13';
@@ -72,8 +73,9 @@ try {
   assert.match(run(process.execPath, [bin, 'dev'], app), /no migration needed/);
   run(process.execPath, [bin, 'deploy'], app);
   assert.match(run(process.execPath, [bin, 'check'], app), /matches the model/);
-  if (version === '0.0.13') {
-    run('npm', ['install', '--no-audit', '--no-fund', 'ts-grm-patches@0.1.0'], app);
+  const patchVersion = patchVersionFor(version);
+  if (patchVersion) {
+    run('npm', ['install', '--no-audit', '--no-fund', `ts-grm-patches@${patchVersion}`], app);
     await writeFile(
       path.join(app, 'patched-model.ts'),
       `import { model, prop } from '@ts-grm/core';\nimport 'ts-grm-patches';\nexport const ITEM = model('PatchedItem', 'id', class { id = prop.i32().autoIncrement(); name = prop.str(80).default('01'); });\n`,

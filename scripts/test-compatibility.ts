@@ -5,6 +5,7 @@ import { cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'n
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { patchVersionFor } from './patch-version.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const versions = process.argv.slice(2);
@@ -12,9 +13,6 @@ if (!versions.length || versions.some((v) => !/^\d+\.\d+\.\d+$/.test(v))) {
   throw new Error('Usage: node scripts/test-compatibility.ts 0.0.12 0.0.13');
 }
 const scratch = await mkdtemp(path.join(tmpdir(), 'tgm-compat-'));
-const patchVersion: string = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'))
-  .devDependencies['ts-grm-patches'];
-
 interface Check {
   readonly passed: boolean;
   readonly output: string;
@@ -52,7 +50,7 @@ try {
       path.join(cwd, 'package.json'),
       JSON.stringify({ private: true, type: 'module' }),
     );
-    const patches = version === '0.0.13'; // 配套包已发布版本的 peer 范围。
+    const patchVersion = patchVersionFor(version);
     const install = run(
       'npm',
       [
@@ -63,7 +61,7 @@ try {
         '--no-fund',
         `@ts-grm/core@${version}`,
         `@ts-grm/sql@${version}`,
-        ...(patches ? [`ts-grm-patches@${patchVersion}`] : []),
+        ...(patchVersion ? [`ts-grm-patches@${patchVersion}`] : []),
       ],
       cwd,
     );
@@ -98,7 +96,7 @@ try {
     for (const entry of ['src', 'tests', 'scripts', 'dist', 'tsconfig.json', 'vitest.config.ts']) {
       await cp(path.join(root, entry), path.join(cwd, entry), { recursive: true });
     }
-    if (!patches) {
+    if (!patchVersion) {
       for (const file of ['patches.test.ts', 'patches-postgres.test.ts', 'patches-mysql.test.ts'])
         await rm(path.join(cwd, 'tests', file));
     }
@@ -119,13 +117,13 @@ try {
     );
     results.push({
       version,
-      patches: patches ? patchVersion : 'outside companion peer range',
+      patches: patchVersion ? patchVersion : 'outside companion peer range',
       sqlCoreDependency: sql.dependencies?.['@ts-grm/core'],
       types,
       tests,
     });
     console.log(
-      `${version}: types=${types.passed ? 'PASS' : 'FAIL'} tests=${tests.passed ? 'PASS' : 'FAIL'} patches=${patches ? patchVersion : 'not supported'}`,
+      `${version}: types=${types.passed ? 'PASS' : 'FAIL'} tests=${tests.passed ? 'PASS' : 'FAIL'} patches=${patchVersion ? patchVersion : 'not supported'}`,
     );
     console.log(
       tests.output
