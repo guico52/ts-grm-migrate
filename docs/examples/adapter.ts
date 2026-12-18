@@ -1,10 +1,12 @@
 import {
   type Column,
+  checkAdapter,
   emptySchema,
   fromSnapshot,
   PostgresDdlGenerator,
   planRisks,
   type Schema,
+  type SchemaAdapter,
   SchemaDiffer,
   SqliteDdlGenerator,
   toSnapshot,
@@ -43,12 +45,17 @@ function adapt(table: string, fields: readonly Field[]): Schema {
   };
 }
 
-const model = adapt('USER', [
+const adapter: SchemaAdapter<readonly Field[]> = {
+  version: 1,
+  adapt: (fields) => adapt('USER', fields),
+};
+const fields: Field[] = [
   { key: 'ID', kind: 'id' },
   { key: 'NAME', kind: 'label', optional: true },
-]);
-const target = fromSnapshot(toSnapshot(model));
+];
 for (const generator of [new SqliteDdlGenerator(), new PostgresDdlGenerator()]) {
+  const { schema: model } = checkAdapter(adapter, fields, generator);
+  const target = fromSnapshot(toSnapshot(model));
   const from = emptySchema();
   const diff = new SchemaDiffer(generator.dialect).diff(from, target);
   const risks = planRisks(diff, generator.dialect);

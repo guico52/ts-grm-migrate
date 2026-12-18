@@ -44,6 +44,7 @@ export type {
 export type { Differ } from './differ.js';
 export { SchemaDiffer } from './differ.js';
 export { assessImpact, inspectRisks, planRisks, type Risk } from './planner.js';
+export { adaptSchema, checkAdapter, type SchemaAdapter } from './schema/contract.js';
 export type {
   CascadeType,
   CheckConstraint,

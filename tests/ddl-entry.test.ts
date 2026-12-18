@@ -123,3 +123,31 @@ describe('ts-grm-migrate/ddl 公共入口', () => {
     expect(quoteIdentifier('A"B')).toBe('"A""B"');
   });
 });
+it('checks independent adapter determinism and snapshot validity', async () => {
+  const { checkAdapter } = await import('../src/ddl-entry');
+  const adapter = { version: 1 as const, adapt: (input: Schema) => input };
+  for (const generator of [
+    new SqliteDdlGenerator(),
+    new PostgresDdlGenerator(),
+    new MysqlDdlGenerator(),
+    new SqlServerDdlGenerator('dbo'),
+    new OracleDdlGenerator('APP'),
+  ]) {
+    expect(checkAdapter(adapter, TARGET, generator).statements.length).toBeGreaterThan(0);
+  }
+  let i = 0;
+  expect(() =>
+    checkAdapter(
+      { version: 1, adapt: () => ({ tables: [table(String(++i), [column('id', 'integer')])] }) },
+      null,
+      new SqliteDdlGenerator(),
+    ),
+  ).toThrow();
+  expect(() =>
+    checkAdapter(
+      adapter,
+      { tables: [...TARGET.tables, ...TARGET.tables] },
+      new PostgresDdlGenerator(),
+    ),
+  ).toThrow();
+});

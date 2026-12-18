@@ -1,5 +1,9 @@
 /** 成对的中英诊断模板。路径、SQL、标识符等取值不做翻译。 */
 export const diagnostics = {
+  adapter_invalid: {
+    en: 'Adapter contract violation. Check version, references and deterministic output.',
+    'zh-CN': '适配器契约校验失败，请检查版本、引用和输出一致性。',
+  },
   init_invalid: {
     en: 'Choose a supported dialect and a directory without existing configuration or starter files.',
     'zh-CN': '请选择支持的方言，目录中不能存在配置或同名示例文件。',
