@@ -1,10 +1,11 @@
 // Test real published history against the local binary, without touching the workspace database.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { appendFile, cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 const cwd = await mkdtemp(path.join(tmpdir(), 'tgm-upgrade-'));
 const current = path.join(cwd, 'dist/bin.mjs');
@@ -58,6 +59,46 @@ try {
     assert.deepEqual(await readFile(first), bytes);
     assert.deepEqual(JSON.parse(run(current, 'deploy', '--strict', '--json')).applied, []);
     run(current, 'diff');
+
+    const sql = (statement: string) =>
+      execFileSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `import Database from 'better-sqlite3';const db=new Database('${mode}.db');db.exec(${JSON.stringify(statement)});db.close();`,
+        ],
+        { cwd },
+      );
+    // A conflicting application row blocks a data migration until reconciled.
+    const id = 'zz_seed';
+    sql("insert into ITEM(ID,NAME) values (1,'conflict')");
+    await writeFile(path.join(folder, `${id}.sql`), "insert into ITEM(ID,NAME) values (1,'seed');");
+    assert.throws(() => run(current, 'deploy', '--strict'));
+    sql('update ITEM set ID=2 where ID=1');
+    assert.throws(() => run(current, 'deploy', '--strict'));
+    run(current, 'resolve', '--rolled-back', id);
+    const results = await Promise.all(
+      [1, 2].map(async () => {
+        try {
+          const result = await promisify(execFile)(
+            process.execPath,
+            [current, 'deploy', '--strict', '--json'],
+            { cwd },
+          );
+          return JSON.parse(result.stdout).applied as string[];
+        } catch (error) {
+          const report = JSON.parse((error as { stdout: string }).stdout);
+          assert.equal(report.diagnostic, 'lock_busy');
+          return [];
+        }
+      }),
+    );
+    assert.deepEqual(results.flat(), [id]);
+    assert.deepEqual(JSON.parse(run(current, 'deploy', '--strict', '--json')).applied, []);
+    run(current, 'verify', '--target', 'memory', '--init-snapshot');
+    run(current, 'diff');
+    assert.deepEqual(await readFile(first), bytes);
   }
   // Exercise database-first onboarding in a new process to avoid sharing entity registries.
   await writeFile(
@@ -100,7 +141,7 @@ try {
   await appendFile(out, '\n// custom');
   assert.throws(() => run(current, 'pull', '--out', 'pulled.ts', '--write'), /Refusing/);
   console.log(
-    'PASS: alpha.11 SQL history, baseline, offline generation and pull with data preservation',
+    'PASS: alpha.11 SQL history, baseline, recovery, concurrent deploy, offline generation and pull with data preservation',
   );
 } finally {
   await rm(cwd, { recursive: true, force: true });

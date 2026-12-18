@@ -7,10 +7,13 @@
  * 运行：`PG_HOST=... PG_PASSWORD=... yarn vitest run tests/cli-postgres.test.ts`
  */
 
+import { spawn } from 'node:child_process';
 import { lookup } from 'node:dns/promises';
+import { once } from 'node:events';
 import { appendFile, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -116,6 +119,68 @@ describePg('CLI 端到端（真实数据库）', () => {
     expect(logs.join('\n')).toMatch(/Generated and applied migration \d{17}_init/);
     expect(await tables()).toEqual(['author', 'book', 'book_tag_mapping', 'tag']);
   });
+
+  it('reports lock timeout and blocks retry after interruption outside a transaction', async () => {
+    const cli = (...args: string[]) => runCli([...args, '--config', configPath]);
+    await cli('dev');
+    const file = path.join(dir, 'migrations', 'zz.sql');
+    await writeFile(file, '-- tgm:lock-timeout 50ms\nalter table author add column tmp int;');
+    const blocker = await pool.connect();
+    try {
+      await blocker.query('begin');
+      await blocker.query(`lock table "${schemaName}".author in access share mode`);
+      expect(await cli('deploy', '--json')).toBe(1);
+      expect(JSON.parse(logs.at(-1)!)).toMatchObject({ failedAt: 'zz', applied: [] });
+    } finally {
+      await blocker.query('rollback');
+      blocker.release();
+    }
+    await cli('resolve', '--rolled-back', 'zz');
+    await writeFile(file, `-- tgm:transaction off\nselect pg_sleep(3) /* ${schemaName} */`);
+    // A second checkout has an independent filesystem lease but shares the database history.
+    const childConfig = path.join(dir, 'child.mjs');
+    await writeFile(
+      childConfig,
+      `export default ${JSON.stringify({ database: PG_CONFIG, models: ['./tests/model/model.ts'], migrationsDir: path.join(dir, 'migrations'), schema: schemaName, lockPath: path.join(dir, 'child.lock') })}`,
+    );
+    const child = spawn(process.execPath, ['dist/bin.mjs', 'deploy', '--config', childConfig], {
+      cwd: REPO_ROOT,
+      stdio: 'ignore',
+    });
+    const closed = once(child, 'close');
+    try {
+      await expect
+        .poll(
+          async () =>
+            (
+              await pool.query(
+                "select pid from pg_stat_activity where state='active' and query like $1",
+                [`%pg_sleep(3)%${schemaName}%`],
+              )
+            ).rowCount,
+          { timeout: 5000 },
+        )
+        .toBe(1);
+    } finally {
+      child.kill('SIGKILL');
+      await closed;
+    }
+    await expect
+      .poll(
+        async () =>
+          (
+            await pool.query(
+              "select pid from pg_stat_activity where state='active' and query like $1",
+              [`%pg_sleep(3)%${schemaName}%`],
+            )
+          ).rowCount,
+        { timeout: 6000 },
+      )
+      .toBe(0);
+    await delay(100);
+    expect(await cli('deploy', '--json')).toBe(1);
+    expect(JSON.parse(logs.at(-1)!)).toMatchObject({ reason: 'history_error', applied: [] });
+  }, 20000);
 
   it('checks history before deployment and fails strict deployment on drift', async () => {
     expect(await runCli(['validate', '--config', configPath])).toBe(0);

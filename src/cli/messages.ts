@@ -25,7 +25,7 @@ Commands:
   resolve --rolled-back <id>   Mark a migration as rolled back
 
 Options:
-  -n, --name <name>            Migration name (dev / baseline)
+  -n, --name <name>            Migration name (dev / baseline / generate / create)
   --config <path>              Configuration file path
   --create-only                Generate SQL without applying it (dev)
   --dry-run                    Preview SQL without changes (push)
@@ -149,7 +149,7 @@ const zhCN = {
   resolve --rolled-back <id>   标记迁移已回滚
 
 选项:
-  -n, --name <name>            迁移名（dev / baseline）
+  -n, --name <name>            迁移名（dev / baseline / generate / create）
   --config <path>              配置文件路径
   --create-only                仅生成 SQL，不应用迁移（dev）
   --dry-run                    预览 SQL，不修改数据库（push）

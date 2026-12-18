@@ -79,7 +79,7 @@ describe('versioned migration workflow', () => {
     expect(await cli('diff')).toBe(1);
     expect(await cli('history', '--markdown')).toBe(0);
     expect(logs.join(' ')).toContain('EXTRA');
-    expect(logs.join(' ')).toContain('_init');
+    expect(logs.join(' ')).toContain('_init.tgm/snapshot.json');
   });
   it('seeds snapshots for legacy SQL and baseline without rewriting the source', async () => {
     await cli('push');
@@ -96,6 +96,15 @@ describe('versioned migration workflow', () => {
     expect(await readdir(dir)).toHaveLength(2);
     await appendFile(file, '-- modified');
     await expect(verify()).rejects.toThrow(/SQL differs/);
+  });
+  it('distinguishes replay drift from model drift even with an internally valid checkpoint', async () => {
+    await cli('generate');
+    const files = await new FileMigrationStore(dir).listFiles();
+    const point = checkpoint(files, 'sqlite', { tables: [] });
+    await writeFile(path.join(dir, files[0]!.snapshotPath!), JSON.stringify(point));
+    expect(await verify()).toBe(1);
+    expect(logs.join(' ')).toContain('replay → snapshot');
+    expect(logs.join(' ')).toContain('snapshot → model');
   });
   it('refuses duplicate IDs, corrupted snapshots and concurrent siblings', async () => {
     await cli('generate');

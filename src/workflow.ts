@@ -97,7 +97,8 @@ export async function workflow(
     }
     if (command === 'history') {
       let previous: Schema | undefined = empty;
-      if (flags.has('markdown')) log('| Migration | SHA-256 | Changes |\n|---|---|---|');
+      if (flags.has('markdown'))
+        log('| Migration | SHA-256 | Snapshot | Changes |\n|---|---|---|---|');
       for (const file of files) {
         const point = points.get(file.id);
         const changes =
@@ -108,7 +109,7 @@ export async function workflow(
             : point
               ? 'checkpoint'
               : 'SQL';
-        const row = [file.id, file.checksum.slice(0, 12), changes];
+        const row = [file.id, file.checksum.slice(0, 12), file.snapshotPath ?? '-', changes];
         log(
           flags.has('markdown')
             ? `| ${row.map((x) => x.replace(/[|<>\r\n]/g, ' ')).join(' | ')} |`
