@@ -39,6 +39,40 @@ describe('versioned migration workflow', () => {
       errorLog: (m) => logs.push(m),
     });
   const verify = () => cli('verify', '--target', 'memory');
+  it('replays edits before sealing a new migration and never rewrites history', async () => {
+    await cli('generate', '--draft', '-n', 'init');
+    const id = logs.at(-1)!;
+    const file = path.join(dir, '.drafts', id, 'migration.sql');
+    const original = await readFile(file, 'utf8');
+    const finalize = () => cli('finalize', '--id', id, '--target', 'memory');
+    const store = new FileMigrationStore(dir, 'sqlite');
+    expect(await store.listFiles()).toEqual([]);
+    await appendFile(file, "ATTACH DATABASE 'external' AS remote;");
+    await expect(finalize()).rejects.toThrow(/ATTACH/);
+    await writeFile(file, `${original}CREATE TABLE EXTRA(id integer);`);
+    expect(await finalize()).toBe(1);
+    expect(await store.listFiles()).toEqual([]);
+    const edited = `${original}INSERT INTO AUTHOR(ID,NAME) VALUES(1,'draft');`;
+    await writeFile(file, edited);
+    expect(await finalize()).toBe(0);
+    await expect(readFile(db)).rejects.toMatchObject({ code: 'ENOENT' });
+    await writeFile(file, 'DELETE FROM AUTHOR;');
+    await expect(finalize()).rejects.toThrow(/draft/);
+    expect((await store.listFiles())[0]?.sql).toBe(edited);
+    expect(await verify()).toBe(0);
+    expect(await cli('deploy', '--strict')).toBe(0);
+    const app = new Database(db);
+    expect(app.prepare('select NAME from AUTHOR').get()).toEqual({ NAME: 'draft' });
+    app.close();
+  });
+  it('rejects stale draft parents, ambiguous flags and path traversal', async () => {
+    await expect(cli('generate', '--draft', '--preview')).rejects.toThrow(/draft/);
+    await cli('generate', '--draft');
+    const id = logs.at(-1)!;
+    await writeFile(path.join(dir, '001.sql'), 'SELECT 1;');
+    for (const value of [id, '../elsewhere'])
+      await expect(cli('finalize', '--id', value, '--target', 'memory')).rejects.toThrow(/draft/);
+  });
   it('pins replay and locked deployment to the reviewed files and applied prefix', async () => {
     const plan = path.join(root, 'plan.json');
     const verified = `${plan}.verified.json`;

@@ -34,6 +34,7 @@ const BOOLEAN_FLAGS = new Set([
   'write',
   'offline',
   'pending',
+  'draft',
   'rollback',
   'interactive',
   'help',

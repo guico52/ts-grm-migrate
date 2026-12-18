@@ -11,7 +11,8 @@ Commands:
   plan [--offline]             Preview model SQL and data risks
   plan --pending               Review actual pending SQL
   lint                         Review all migration files offline
-  generate [-n <name>]         Generate offline SQL and snapshot (--preview)
+  generate [-n <name>]         Generate offline SQL and snapshot (--preview or --draft)
+  finalize --id <id> --target <method>   Replay and seal an edited draft
   verify --target <method>     Replay using memory, docker or podman [--init-snapshot]
   diff                         Compare database with applied snapshot
   history [--markdown]         List migrations and changes
@@ -145,7 +146,8 @@ const zhCN = {
   plan [--offline]             预览模型 SQL 与数据风险
   plan --pending               审查实际待执行 SQL
   lint                         离线检查所有迁移文件
-  generate [-n <name>]         离线生成 SQL 和快照（--preview 预览）
+  generate [-n <name>]         离线生成 SQL 和快照（--preview 预览或 --draft 草稿）
+  finalize --id <id> --target <method>   重放草稿并定稿
   verify --target <method>     隔离重放 memory、docker 或 podman [--init-snapshot]
   diff                         比较数据库与已应用快照
   history [--markdown]         查看历史与差异

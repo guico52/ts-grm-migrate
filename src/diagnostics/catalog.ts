@@ -1,5 +1,9 @@
 /** 成对的中英诊断模板。路径、SQL、标识符等取值不做翻译。 */
 export const diagnostics = {
+  draft_invalid: {
+    en: 'Invalid or stale draft. Generate a fresh draft on the current history.',
+    'zh-CN': '草稿无效或已过期。请基于当前历史重新生成草稿。',
+  },
   plan_path: {
     en: 'Use a new .json plan path with plan --pending, verify --plan or deploy --require-plan.',
     'zh-CN': '请为 plan --pending、verify --plan 或 deploy --require-plan 指定 .json 清单路径。',

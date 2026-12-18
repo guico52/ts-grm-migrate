@@ -4,6 +4,7 @@ import { bindConstraintNames, checkpoint, publishCheckpoint } from './checkpoint
 import type { MigrateConfig } from './config.js';
 import { diagnostic } from './diagnostics/error.js';
 import { SchemaDiffer } from './differ.js';
+import { draftBase, loadDraft, saveDraft, withDraftFiles } from './drafts.js';
 import { describeDiff } from './drift.js';
 import { acquireProcessLock } from './lock.js';
 import { assertFiles, manifest, manifestPath, matchManifest, writeManifest } from './manifest.js';
@@ -48,6 +49,7 @@ export async function actual(
 }
 
 export const workflowCommands = [
+  'finalize',
   'lint',
   'pull',
   'verify',
@@ -76,7 +78,8 @@ export async function workflow(
   const allowed: Record<string, string[]> = {
     pull: ['tables', 'schema', 'out', 'write'],
     verify: ['target', 'init-snapshot', 'plan'],
-    generate: ['name', 'preview', 'from', 'interactive'],
+    generate: ['name', 'preview', 'from', 'interactive', 'draft'],
+    finalize: ['id', 'target'],
     plan: ['offline', 'pending', 'out'],
     lint: [],
     create: ['name', 'rollback'],
@@ -94,6 +97,7 @@ export async function workflow(
       (flags.has('plan') && flags.has('init-snapshot'))
     )
       throw diagnostic('plan_path');
+    if (flags.has('draft') && flags.has('preview')) throw diagnostic('draft_invalid');
     const base = flags.get('from');
     if (base !== undefined && (!flags.has('preview') || typeof base !== 'string'))
       throw diagnostic('flow_workflow_8');
@@ -275,6 +279,11 @@ export async function workflow(
       const name = flags.get('name');
       const id = nextMigrationId(files, typeof name === 'string' ? name : '');
       if (head && id <= head.id) throw diagnostic('flow_workflow_12', head.id);
+      if (flags.has('draft')) {
+        await saveDraft(dir, id, draftBase(config, files, points, id), sql);
+        log(id);
+        return 0;
+      }
       await publishCheckpoint(
         dir,
         checkpoint([...files, { id, sortKey: id, sql, checksum: checksumOf(sql) }], dialect, to),
@@ -301,8 +310,13 @@ export async function workflow(
         await runtime.close();
       }
     }
+    const draft =
+      command === 'finalize'
+        ? await loadDraft(dir, flags.get('id'), config, files, points)
+        : undefined;
+    const replayFiles = draft ? [...files, draft] : files;
     if (dialect === 'sqlite') {
-      for (const file of files) {
+      for (const file of replayFiles) {
         const tokens = sqlTokens(file.sql, 'sqlite');
         if (tokens.some((token) => /^(attach|vacuum)$/i.test(token)))
           throw diagnostic('sqlite_replay_external', file.id);
@@ -318,36 +332,51 @@ export async function workflow(
         )
       : undefined;
     // The process lock pins the input files. Replay uses a separate lock inside its own target.
-    return await replayTarget(
-      { ...config, lockPath: `${lock.path}.replay` },
-      cwd,
-      flags.get('target'),
-      async (runtime) => {
-        const result = await runtime.migrator.deploy(async (replayFiles) =>
-          assertFiles(files, replayFiles),
-        );
-        const model = managed(await runtime.targetSchema(), config);
-        const current = await actual(runtime, config);
-        const count = last
-          ? compare('replay → snapshot', current, managed(last, config)) +
-            compare('snapshot → model', managed(last, config), model)
-          : compare('replay → model', current, model);
-        if (count || result.drift.length) return 1;
-        if (head && !last && flags.has('init-snapshot')) {
-          await publishCheckpoint(
-            dir,
-            checkpoint(files, dialect, bindConstraintNames(current, model, dialect)),
+    const replay = (migrationsDir: string) =>
+      replayTarget(
+        { ...config, migrationsDir, lockPath: `${lock.path}.replay` },
+        cwd,
+        flags.get('target'),
+        async (runtime) => {
+          const result = await runtime.migrator.deploy(async (loaded) =>
+            assertFiles(replayFiles, loaded),
           );
-          log(`Initialized ${head.id}.snapshot.json`);
-        } else if (!last && points.size) throw diagnostic('flow_workflow_14');
-        if (input && plan) {
-          await writeManifest(`${input}.verified.json`, plan, true);
-          log(plan.digest);
-        }
-        log(`Verified ${result.applied.length} migrations.`);
-        return 0;
-      },
-    );
+          const model = managed(await runtime.targetSchema(), config);
+          const current = await actual(runtime, config);
+          const count =
+            last && !draft
+              ? compare('replay → snapshot', current, managed(last, config)) +
+                compare('snapshot → model', managed(last, config), model)
+              : compare('replay → model', current, model);
+          if (count || result.drift.length) return 1;
+          if (draft) {
+            const fresh = await store.loadHistory();
+            const latest = await loadDraft(dir, draft.id, config, fresh.files, fresh.points);
+            if (latest.checksum !== draft.checksum) throw diagnostic('draft_invalid');
+            await publishCheckpoint(
+              dir,
+              checkpoint(replayFiles, dialect, bindConstraintNames(current, model, dialect)),
+              draft.sql,
+            );
+            log(draft.id);
+            return 0;
+          }
+          if (head && !last && flags.has('init-snapshot')) {
+            await publishCheckpoint(
+              dir,
+              checkpoint(files, dialect, bindConstraintNames(current, model, dialect)),
+            );
+            log(`Initialized ${head.id}.snapshot.json`);
+          } else if (!last && points.size) throw diagnostic('flow_workflow_14');
+          if (input && plan) {
+            await writeManifest(`${input}.verified.json`, plan, true);
+            log(plan.digest);
+          }
+          log(`Verified ${result.applied.length} migrations.`);
+          return 0;
+        },
+      );
+    return await (draft ? withDraftFiles(replayFiles, replay) : replay(dir));
   } finally {
     await lock.release();
   }

@@ -97,3 +97,7 @@ tgm deploy --require-plan review.json.verified.json
 ```
 
 规划需要可读数据库，首次部署也应先准备空库。旧历史缺少快照时先初始化。服务端数据库使用 docker 或 podman 重放。清单文件只新建，请保存到可信的 CI 存储中。摘要能检测变动，不能提供签名或授权。清单绑定方言、Schema 范围、模型、有序 SQL 与快照摘要、已应用前缀，可用于等价数据库，不含 SQL 正文或凭据。需要复核时仍写出清单并退出 1。人工审查 SQL 后才继续，在部署时传入 `--accept-risk <已审核摘要>`，切勿自动批准当前摘要。部署在两层锁内检查已验证清单和已应用快照，提交后强制检查漂移。提交后发现差异需要排查。历史变化或部分成功后应重新生成清单。
+
+### 部署前编辑
+
+运行 `tgm generate --draft -n init`，编辑 `<migrationsDir>/.drafts/<id>/migration.sql`。审查 SQL 后执行 `tgm finalize --id <id> --target memory`，服务端使用 docker 或 podman。部署不会读取草稿。定稿会在隔离库重放完整前缀和编辑后的 SQL，对比模型后原子写入新的迁移与快照。草稿保留供核对。父历史变化后需要重新生成草稿。不要改写已定稿或共享的迁移。部署前再用 `plan --pending` 核对最终 SQL。
