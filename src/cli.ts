@@ -29,6 +29,7 @@ import { deploymentGuard, workflow, workflowCommands } from './workflow.js';
 export type { ParsedArgs, RunOptions } from './cli/types.js';
 
 const commands = [
+  'init',
   'data',
   'rollback',
   'dev',
@@ -222,6 +223,14 @@ async function execute(
   ) {
     errorLog(m.badArguments);
     return 1;
+  }
+  if (command === 'init') {
+    if ([...flags.keys()].some((k) => !['lang', 'json', 'dialect'].includes(k))) return 1;
+    const { initialize } = await import('./init.js');
+    const summary = await initialize(cwd, flags.get('dialect'));
+    log(JSON.stringify(summary));
+    report?.({ summary });
+    return 0;
   }
   const { config, path: configFile } = await loadConfig(
     cwd,

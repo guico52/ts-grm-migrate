@@ -1,5 +1,9 @@
 /** 成对的中英诊断模板。路径、SQL、标识符等取值不做翻译。 */
 export const diagnostics = {
+  init_invalid: {
+    en: 'Choose a supported dialect and a directory without existing configuration or starter files.',
+    'zh-CN': '请选择支持的方言，目录中不能存在配置或同名示例文件。',
+  },
   squash_invalid: {
     en: 'Invalid squash boundary, policy or incomplete legacy prefix. Finish the original history first.',
     'zh-CN': '压缩边界、策略无效或旧前缀未完整应用，请先用旧历史执行完前缀。',

@@ -25,6 +25,7 @@ import {
 } from './runtime.js';
 import { sqlTokens } from './schema/checks.js';
 import type { Schema } from './schema/model.js';
+import { squash } from './squash.js';
 import { checksumOf, DEFAULT_HISTORY_TABLE, FileMigrationStore } from './store.js';
 import { createTableMatcher } from './table-filter.js';
 
@@ -144,7 +145,6 @@ export async function workflow(
       return 0;
     }
     if (command === 'squash') {
-      const { squash } = await import('./squash.js');
       const summary = await squash(files, points, dialect, cwd, flags);
       log(JSON.stringify(summary));
       report?.({ summary });

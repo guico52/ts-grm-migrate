@@ -154,3 +154,15 @@ it('maps only a complete matching legacy prefix without duplicating data', async
   await switchTo(original.replace(dir, out).replace('db.sqlite', 'empty.sqlite'));
   expect((await cli('deploy')).applied).toEqual(['001_squash', '003']);
 });
+it.each(['postgres', 'mysql', 'sqlite', 'mssql', 'oracle'])(
+  'scaffolds %s exactly once without loading credentials',
+  async (dialect) => {
+    const init = () => run(['init', '--dialect', dialect, '--json'], root, { log: () => {} });
+    expect(await init()).toBe(0);
+    const file = path.join(root, 'ts-grm-migrate.config.mjs');
+    expect(await readFile(file, 'utf8')).toContain(dialect);
+    await writeFile(file, 'custom');
+    expect(await init()).toBe(1);
+    expect(await readFile(file, 'utf8')).toBe('custom');
+  },
+);
