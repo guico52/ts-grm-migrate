@@ -11,11 +11,12 @@ tgm generate -n init --preview
 tgm generate -n init
 tgm history --markdown
 tgm verify --target memory
-tgm validate --json
 tgm deploy --strict --json
 tgm status --strict --json
 tgm diff
 ```
+
+- 部署到已有数据库前，先运行 `tgm validate --json` 检查历史。该命令只读，首次部署到尚不存在的 SQLite 文件时跳过这一步。
 
 - 从 alpha.11 升级时，备份数据库与迁移目录，先运行 `validate`。保留原 SQL、ID、checksum 和 `_migrations`。用与历史末尾一致的模型运行 `tgm verify --target memory --init-snapshot`，核对成功才写入 `<id>.snapshot.json`。之后再修改模型并生成迁移。无需对已有历史重新执行 baseline。
 - 已有数据但没有历史时，先用 `tgm pull --tables PERSON,TEAM --out ./models.ts` 查看差异，确认后加 `--write`。支持配置 `modelNames: { PERSON: 'Person' }`、`excludeTables` 和方言支持的 `--schema`。检查 REVIEW 提示、跨范围外键、关联方向和两列中间表推断。生成文件的内容摘要保护手工修改。配置模型后先执行 `check`，再执行 `baseline` 和上面的快照初始化。仅执行过 push 的空历史无法重放建表过程。

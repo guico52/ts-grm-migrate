@@ -11,11 +11,12 @@ tgm generate -n init --preview
 tgm generate -n init
 tgm history --markdown
 tgm verify --target memory
-tgm validate --json
 tgm deploy --strict --json
 tgm status --strict --json
 tgm diff
 ```
+
+- Before deploying to an existing database, run `tgm validate --json` to check history. This command is read-only. Skip it when deploying to a new SQLite file that does not exist yet.
 
 - Upgrading from alpha.11? Back up the database and migration directory. Run `validate`. Keep SQL bytes, IDs, checksums and `_migrations` intact. With models matching the history tip, run `tgm verify --target memory --init-snapshot`. A successful replay writes `<id>.snapshot.json`. Then change models and generate the next migration. Existing histories need no new baseline.
 - For existing data without history, preview `tgm pull --tables PERSON,TEAM --out ./models.ts` before adding `--write`. Use `modelNames: { PERSON: 'Person' }`, `excludeTables` and dialect-specific `--schema` as needed. Check REVIEW messages, external references, association directions and inferred two-column join tables. A content hash protects local edits. Configure the models, run `check`, then `baseline` and initialize the snapshot as above. A push-only database has no creation history to replay.
