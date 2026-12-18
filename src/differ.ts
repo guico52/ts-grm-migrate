@@ -193,14 +193,7 @@ export class SchemaDiffer implements Differ {
   /** 约束：内容匹配（kind + 列集合 [+ 引用/表达式]），名字不算内容；DROP 先于 ADD 执行 */
   private _constraintChanges(from: Table, to: Table): Array<ConstraintChange> {
     const changes: Array<ConstraintChange> = [];
-    const key = (c: Constraint, table: Table): string =>
-      c.kind === 'CHECK'
-        ? checkKey(
-            c.comparisonExpression ?? c.expression,
-            this.dialect,
-            new Map(table.columns.map((col) => [col.name, col.type])),
-          )
-        : constraintKey(c);
+    const key = (c: Constraint, table: Table) => constraintIdentity(c, table, this.dialect);
     const fromKeys = new Set(from.constraints.map((c) => key(c, from)));
     const toKeys = new Set(to.constraints.map((c) => key(c, to)));
     for (const constraint of from.constraints) {
@@ -282,6 +275,19 @@ export class SchemaDiffer implements Differ {
     }
     return destructive;
   }
+}
+
+export function constraintIdentity(c: Constraint, table: Table, dialect: DialectName): string {
+  return c.kind === 'CHECK'
+    ? JSON.stringify([
+        'check',
+        checkKey(
+          c.comparisonExpression ?? c.expression,
+          dialect,
+          new Map(table.columns.map((col) => [col.name, col.type])),
+        ),
+      ])
+    : constraintKey(c);
 }
 
 /** 约束的内容签名（匹配依据） */

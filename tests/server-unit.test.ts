@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { bindConstraintNames } from '../src/checkpoints';
+import { SqlServerDdlGenerator } from '../src/ddl/sqlserver';
 import { SchemaDiffer } from '../src/differ';
 import { OracleSqlExecutor, splitOracleSql } from '../src/executor/oracle';
 import type { Schema } from '../src/schema/model';
@@ -95,4 +97,54 @@ describe('方言共享结构', () => {
     };
     expect(new SchemaDiffer().diff(from, to).changes).toEqual([]);
   });
+});
+
+it('retains independent indexes and named defaults through offline SQL Server changes', () => {
+  const target: Schema = {
+    tables: [
+      {
+        name: 'PERSON',
+        columns: [
+          {
+            name: 'AGE',
+            type: 'int',
+            nullable: true,
+            default: '18',
+            length: undefined,
+            ordinal: 1,
+            autoIncrement: false,
+            comment: undefined,
+          },
+        ],
+        constraints: [],
+        indexes: [],
+      },
+    ],
+  };
+  const ddl = new SqlServerDdlGenerator('dbo');
+  const named = bindConstraintNames({ tables: [] }, target, 'mssql');
+  expect(ddl.createStatements(named).join(' ')).toContain('constraint [PERSON_df_AGE] default 18');
+  const before = {
+    tables: named.tables.map((t) => ({
+      ...t,
+      indexes: [{ name: 'manual', columns: ['AGE'], unique: false, predicate: undefined }],
+    })),
+  };
+  const after = bindConstraintNames(
+    before,
+    {
+      tables: target.tables.map((t) => ({
+        ...t,
+        columns: t.columns.map((c) => ({ ...c, type: 'bigint', default: '21' })),
+        indexesManaged: true,
+        managedIndexNames: [],
+      })),
+    },
+    'mssql',
+  );
+  const diff = new SchemaDiffer('mssql').diff(before, after);
+  const sql = ddl.statements(diff, { from: before, to: after }).join('\n');
+  expect(sql).toContain('drop constraint [PERSON_df_AGE]');
+  expect(sql).toContain('add constraint [PERSON_df_AGE] default 21');
+  expect(sql).toContain('create index [manual]');
 });

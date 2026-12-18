@@ -1,7 +1,9 @@
 import { expect, it } from 'vitest';
+import { bindConstraintNames } from '../src/checkpoints';
 import { MysqlDdlGenerator, SchemaDiffer } from '../src/ddl-entry';
 import { splitOracleSql } from '../src/executor/oracle';
 import { filePolicy } from '../src/policy';
+import { renameSchema } from '../src/rename';
 import { replayTarget } from '../src/replay';
 import { applyMetadata } from '../src/schema/metadata';
 
@@ -57,11 +59,47 @@ for (const dialect of ['postgres', 'mysql', 'mssql', 'oracle'] as const) {
             await sql('drop table pair_parent');
           };
           await drop();
-          await db.executeStatements(ddl.createStatements(original));
+          const unnamed = {
+            tables: original.tables.map((t) => ({
+              ...t,
+              constraints: t.constraints.map((c) => ({ ...c, name: undefined })),
+            })),
+          };
+          const snapshot = bindConstraintNames({ tables: [] }, unnamed, dialect);
+          await db.executeStatements(ddl.createStatements(snapshot));
           expect(
             new SchemaDiffer(dialect).diff(await introspector.introspect(), original).changes,
           ).toEqual([]);
-          await drop();
+          const child = snapshot.tables.find((t) => t.name.toLowerCase() === 'pair_child')!;
+          const newName = dialect === 'oracle' ? 'PAIR_RENAMED' : 'pair_renamed';
+          const next = {
+            tables: unnamed.tables.map((t) =>
+              t.name === child.name ? { ...t, name: newName } : t,
+            ),
+          };
+          const renamed = await renameSchema(
+            snapshot,
+            next,
+            dialect,
+            [{ from: child.name, to: newName }],
+            false,
+            dialect === 'oracle' ? 'TGMAPP' : undefined,
+          );
+          await db.executeStatements(renamed.sql);
+          const fromNamed = bindConstraintNames(renamed.from, next, dialect);
+          const withoutFk = {
+            tables: next.tables.map((t) => ({
+              ...t,
+              constraints: t.constraints.filter((c) => c.kind !== 'FOREIGN_KEY'),
+            })),
+          };
+          const changes = new SchemaDiffer(dialect).diff(fromNamed, withoutFk);
+          await db.executeStatements(ddl.statements(changes, { from: fromNamed, to: withoutFk }));
+          expect(
+            new SchemaDiffer(dialect).diff(await introspector.introspect(), withoutFk).changes,
+          ).toEqual([]);
+          await sql('drop table pair_renamed');
+          await sql('drop table pair_parent');
           if (dialect === 'postgres') {
             await sql("create type colour as enum ('red','blue')");
             await sql('create table probe (id integer primary key, shade text)');

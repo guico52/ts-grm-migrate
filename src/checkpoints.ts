@@ -1,11 +1,52 @@
 import { createHash } from 'node:crypto';
 import { link, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { constraintName } from './ddl.js';
 import { diagnostic } from './diagnostics/error.js';
 import type { DialectName } from './dialect.js';
+import { constraintIdentity } from './differ.js';
+import { mysqlName } from './mysql/sql.js';
 import type { Schema } from './schema/model.js';
+import { ServerSql } from './server/sql.js';
 import { fromSnapshot, toSnapshot } from './snapshot.js';
 import type { MigrationFile } from './store.js';
+
+// Offline DROP operations need the physical names from the preceding migration.
+// A table/column rename leaves named constraints unchanged on the server.
+export function bindConstraintNames(from: Schema, model: Schema, dialect: DialectName): Schema {
+  if (dialect === 'sqlite') return model;
+  const server =
+    dialect === 'mssql' || dialect === 'oracle' ? new ServerSql(dialect, '') : undefined;
+  return {
+    tables: model.tables.map((t) => {
+      const old = from.tables.find((x) => x.name === t.name);
+      const names = new Map(
+        old?.constraints.map((c) => [constraintIdentity(c, old, dialect), c.name]),
+      );
+      const constraints = t.constraints.map((c, i) => {
+        const existing = names.get(constraintIdentity(c, t, dialect));
+        if (existing) return { ...c, name: existing };
+        const raw = constraintName(t.name, c, i + 1);
+        const name =
+          dialect === 'mysql'
+            ? c.kind === 'PRIMARY_KEY'
+              ? 'PRIMARY'
+              : mysqlName(raw)
+            : (server?.name(raw) ?? raw);
+        return { ...c, name };
+      });
+      const columns = t.columns.map((c) => {
+        if (dialect !== 'mssql' || !c.default) return c;
+        const previous = old?.columns.find((x) => x.name === c.name);
+        return {
+          ...c,
+          defaultConstraint: previous?.defaultConstraint ?? server!.name(`${t.name}_df_${c.name}`),
+        };
+      });
+      return { ...t, columns, constraints };
+    }),
+  };
+}
 
 export interface Checkpoint {
   version: 1;

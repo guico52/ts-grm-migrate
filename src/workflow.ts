@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { checkpoint, publishCheckpoint } from './checkpoints.js';
+import { bindConstraintNames, checkpoint, publishCheckpoint } from './checkpoints.js';
 import type { MigrateConfig } from './config.js';
 import { diagnostic } from './diagnostics/error.js';
 import { SchemaDiffer } from './differ.js';
@@ -156,7 +156,7 @@ export async function workflow(
         const tools = runtime ?? offlineTools(config, cwd);
         const source = runtime ? await actual(runtime, config, remember) : head ? last : empty;
         if (!source) throw diagnostic('flow_workflow_6');
-        const to = managed(await tools.targetSchema(), config);
+        const model = managed(await tools.targetSchema(), config);
         const {
           from,
           sql: renames,
@@ -164,12 +164,13 @@ export async function workflow(
           applied,
         } = await renameSchema(
           scope(source),
-          to,
+          model,
           dialect,
           config.renames ?? [],
           false,
           config.schema,
         );
+        const to = bindConstraintNames(from, model, dialect);
         const diff = differ.diff(from, to);
         protect(diff, renamedTables);
         if (!config.allowDropTables && diff.changes.some((c) => c.kind === 'DROP_TABLE'))
@@ -191,19 +192,20 @@ export async function workflow(
         base === undefined ? (head ? last : empty) : base === 'root' ? empty : points.get(base);
       if (!source) throw diagnostic('flow_workflow_9');
       const { targetSchema, ddl } = offlineTools(config, cwd);
-      const to = managed(await targetSchema(), config);
+      const model = managed(await targetSchema(), config);
       const {
         from,
         sql: renames,
         renamedTables,
       } = await renameSchema(
         scope(source),
-        to,
+        model,
         dialect,
         config.renames ?? [],
         flags.has('interactive'),
         config.schema,
       );
+      const to = bindConstraintNames(from, model, dialect);
       const diff = differ.diff(from, to);
       protect(diff, renamedTables);
       if (diff.changes.some((c) => c.kind === 'DROP_TABLE') && !config.allowDropTables)
@@ -269,7 +271,10 @@ export async function workflow(
           : compare('replay → model', current, model);
         if (count || result.drift.length) return 1;
         if (head && !last && flags.has('init-snapshot')) {
-          await publishCheckpoint(dir, checkpoint(files, dialect, model));
+          await publishCheckpoint(
+            dir,
+            checkpoint(files, dialect, bindConstraintNames(current, model, dialect)),
+          );
           log(`Initialized ${head.id}.snapshot.json`);
         } else if (!last && points.size) throw diagnostic('flow_workflow_14');
         log(`Verified ${result.applied.length} migrations.`);
