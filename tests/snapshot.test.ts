@@ -169,3 +169,29 @@ describe('快照校验（外部输入安全）', () => {
     expect(() => fromSnapshot(bad)).toThrow(/Invalid snapshot/);
   });
 });
+it('rejects duplicate names and incomplete key definitions before diffing', () => {
+  const schema = tableDefsToSchema(buildTableDefs(), fakeDriver);
+  const [a, b] = schema.tables;
+  expect(isSchema({ tables: [a, a] })).toBe(false);
+  expect(isSchema({ tables: [{ ...a, columns: [...a!.columns, ...a!.columns] }] })).toBe(false);
+  expect(
+    isSchema({
+      tables: [{ ...a, indexes: [{ name: 'idx', columns: ['missing'], unique: false }] }],
+    }),
+  ).toBe(false);
+  for (const patch of [{ referencedColumns: [] }, { cascade: 'unknown' }]) {
+    expect(
+      isSchema({
+        tables: [
+          a,
+          {
+            ...b,
+            constraints: b!.constraints.map((c) =>
+              c.kind === 'FOREIGN_KEY' ? { ...c, ...patch } : c,
+            ),
+          },
+        ],
+      }),
+    ).toBe(false);
+  }
+});

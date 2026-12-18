@@ -18,6 +18,24 @@ describe('upstream metadata contract', () => {
     { defs: undefined },
     { defs: {} },
     { defs: [null] },
+    { defs: [table, table] },
+    { defs: [{ ...table, columns: [column, column] }] },
+    { defs: [{ ...table, constraints: [{ kind: 'UNIQUE', columns: [{ name: 'missing' }] }] }] },
+    {
+      defs: [
+        {
+          ...table,
+          constraints: [
+            {
+              kind: 'FOREIGN_KEY',
+              columns: [column],
+              referencedColumns: [{ ...column, declaringTable: table }],
+              cascade: 'OTHER',
+            },
+          ],
+        },
+      ],
+    },
     { defs: [{ ...table, columns: [] }] },
     { defs: [{ ...table, columns: [{ name: 'id' }] }] },
     { defs: [{ ...table, constraints: [{ kind: 'UNKNOWN' }] }] },

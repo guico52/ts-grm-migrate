@@ -150,24 +150,30 @@ export async function createSchema(client: SqlClient): Promise<ReadonlyArray<Tab
   const schema = await client.createSchema();
   const defs = (schema as unknown as { tableDefs?: unknown } | null)?.tableDefs;
   if (!Array.isArray(defs)) throw metadataError('tableDefs');
+  const tables = new Set<string>();
   for (const [i, table] of defs.entries()) {
     const path = `tableDefs[${i}]`;
     if (
       !named(table) ||
+      tables.has(table.name) ||
       !Array.isArray(table.columns) ||
       !table.columns.length ||
       !Array.isArray(table.constraints)
     ) {
       throw metadataError(path);
     }
+    tables.add(table.name);
+    const columns = new Set<string>();
     for (const [j, column] of table.columns.entries()) {
       if (
         !named(column) ||
+        columns.has(column.name) ||
         typeof column.type?.kind !== 'string' ||
         typeof column.nullable !== 'boolean'
       ) {
         throw metadataError(`${path}.columns[${j}]`);
       }
+      columns.add(column.name);
     }
     for (const [j, constraint] of table.constraints.entries()) {
       const location = `${path}.constraints[${j}]`;
@@ -175,6 +181,7 @@ export async function createSchema(client: SqlClient): Promise<ReadonlyArray<Tab
         case 'CHECK':
           if (
             !named(constraint.column) ||
+            !columns.has(constraint.column.name) ||
             !Array.isArray(constraint.values) ||
             !constraint.values.every((v: unknown) => typeof v === 'string' || typeof v === 'number')
           )
@@ -186,15 +193,21 @@ export async function createSchema(client: SqlClient): Promise<ReadonlyArray<Tab
           if (
             !Array.isArray(constraint.columns) ||
             !constraint.columns.length ||
-            !constraint.columns.every(named)
+            !constraint.columns.every((c: ColumnDef) => named(c) && columns.has(c.name))
           )
             throw metadataError(location);
           if (
             constraint.kind === 'FOREIGN_KEY' &&
-            (!Array.isArray(constraint.referencedColumns) ||
+            (!['NONE', 'SET_NULL', 'DELETE', 'GRM_DELETE', 'GRM_SET_NULL'].includes(
+              constraint.cascade,
+            ) ||
+              !Array.isArray(constraint.referencedColumns) ||
               constraint.referencedColumns.length !== constraint.columns.length ||
               !constraint.referencedColumns.every(
-                (c: ColumnDef) => named(c) && named(c.declaringTable),
+                (c: ColumnDef) =>
+                  named(c) &&
+                  named(c.declaringTable) &&
+                  c.declaringTable.name === constraint.referencedColumns[0]?.declaringTable?.name,
               ))
           )
             throw metadataError(location);

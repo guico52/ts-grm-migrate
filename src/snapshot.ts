@@ -26,6 +26,7 @@ export interface SchemaSnapshot {
 
 /** Schema → 快照 JSON 字符串（可读格式） */
 export function toSnapshot(schema: Schema): string {
+  if (!isSchema(schema)) throw diagnostic('snapshot_4');
   const snapshot: SchemaSnapshot = {
     formatVersion: SNAPSHOT_FORMAT_VERSION,
     schema,
@@ -83,7 +84,21 @@ export function isSchema(value: unknown): value is Schema {
   if (!isRecord(value)) return false;
   const { tables } = value;
   if (!Array.isArray(tables)) return false;
-  return tables.every(isTable);
+  if (!tables.every(isTable)) return false;
+  const names = new Set<string>();
+  for (const t of tables as Schema['tables']) {
+    if (!t.name || names.has(t.name)) return false;
+    names.add(t.name);
+    const columns = new Set(t.columns.map((c) => c.name));
+    if (columns.has('') || columns.size !== t.columns.length) return false;
+    if (new Set(t.indexes.map((i) => i.name)).size !== t.indexes.length) return false;
+    for (const c of [...t.constraints, ...t.indexes]) {
+      if ('kind' in c ? c.kind === 'CHECK' : c.unsupported) continue;
+      if (!('columns' in c) || !c.columns.length || c.columns.some((n) => !columns.has(n)))
+        return false;
+    }
+  }
+  return true;
 }
 
 function isTable(value: unknown): boolean {
@@ -139,6 +154,9 @@ function isConstraint(value: unknown): boolean {
         isStringArray(columns) &&
         isString(referencedTable) &&
         isStringArray(referencedColumns) &&
+        referencedColumns.length === columns.length &&
+        isString(value.cascade) &&
+        ['NONE', 'SET_NULL', 'DELETE', 'GRM_DELETE', 'GRM_SET_NULL'].includes(value.cascade) &&
         (onDelete === 'NO_ACTION' ||
           onDelete === 'RESTRICT' ||
           onDelete === 'CASCADE' ||
