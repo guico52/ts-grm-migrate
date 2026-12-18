@@ -1,5 +1,9 @@
 /** 成对的中英诊断模板。路径、SQL、标识符等取值不做翻译。 */
 export const diagnostics = {
+  squash_invalid: {
+    en: 'Invalid squash boundary, policy or incomplete legacy prefix. Finish the original history first.',
+    'zh-CN': '压缩边界、策略无效或旧前缀未完整应用，请先用旧历史执行完前缀。',
+  },
   bundle_invalid: {
     en: 'Bundle requires a fresh directory, safe file names and installed runtime dependencies.',
     'zh-CN': '部署包需要新目录、安全文件名和已安装的运行时依赖。',

@@ -51,6 +51,7 @@ export async function actual(
 }
 
 export const workflowCommands = [
+  'squash',
   'bundle',
   'conflicts',
   'rebase',
@@ -82,6 +83,7 @@ export async function workflow(
     return differences.length;
   };
   const allowed: Record<string, string[]> = {
+    squash: ['through', 'out', 'preview'],
     bundle: ['plan', 'out'],
     conflicts: ['other'],
     rebase: ['other', 'unpublished', 'target'],
@@ -137,6 +139,13 @@ export async function workflow(
         points,
         managed(await offlineTools(config, cwd).targetSchema(), config),
       );
+      log(JSON.stringify(summary));
+      report?.({ summary });
+      return 0;
+    }
+    if (command === 'squash') {
+      const { squash } = await import('./squash.js');
+      const summary = await squash(files, points, dialect, cwd, flags);
       log(JSON.stringify(summary));
       report?.({ summary });
       return 0;

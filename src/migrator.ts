@@ -33,6 +33,7 @@ import { assertQuery, filePolicy } from './policy.js';
  */
 import { type RollbackOptions, rollbackPlan } from './rollback.js';
 import type { Schema } from './schema/model.js';
+import { mappedHistory } from './squash.js';
 import type {
   AppliedMigration,
   MigrationFile,
@@ -317,7 +318,7 @@ export class Migrator {
   /** 保留未校验的状态查询，方便检查失败记录。 */
   async status(): Promise<MigrationStatus> {
     const files = await this._options.files.listFiles();
-    const applied = await this._effectiveApplied();
+    const applied = mappedHistory(files, await this._effectiveApplied());
     const appliedIds = new Set(applied.map((a) => a.id));
     return this._status(
       applied,
@@ -383,7 +384,7 @@ export class Migrator {
     pending: ReadonlyArray<MigrationFile>;
   }> {
     const files = await this._options.files.listFiles();
-    const applied = await this._effectiveApplied();
+    const applied = mappedHistory(files, await this._effectiveApplied());
     this._assertNoFailed(applied);
     const appliedById = new Map(applied.map((a) => [a.id, a]));
 

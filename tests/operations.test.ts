@@ -130,3 +130,27 @@ it('merges independent custom relationships and rejects overlapping model edits'
   expect((await pull()).diagnostic).toBe('flow_pull_11');
   expect(await readFile(dest, 'utf8')).toBe(custom);
 });
+it('maps only a complete matching legacy prefix without duplicating data', async () => {
+  const out = path.join(root, 'compact');
+  await writeFile(path.join(dir, '001.sql'), 'create table t(n integer)');
+  await cli('deploy');
+  await writeFile(path.join(dir, '002.sql'), 'insert into t values(2);');
+  await writeFile(path.join(dir, '003.sql'), 'insert into t values(3);');
+  expect((await cli('squash', '--through', '002', '--preview')).replaces).toEqual(['001', '002']);
+  expect((await cli('squash', '--through', '002', '--out', out)).ok).toBe(true);
+  const original = await readFile(config, 'utf8');
+  const switchTo = async (text: string) => {
+    config = path.join(root, `${Math.random()}.mjs`);
+    await writeFile(config, text);
+  };
+  await switchTo(original.replace(dir, out));
+  expect((await cli('deploy')).diagnostic).toBe('squash_invalid');
+  await switchTo(original);
+  await cli('deploy');
+  await switchTo(original.replace(dir, out));
+  expect((await cli('deploy')).applied).toEqual([]);
+  expect((await cli('status', '--strict')).ok).toBe(true);
+  expect(db.prepare('select * from t').all()).toEqual([{ n: 2 }, { n: 3 }]);
+  await switchTo(original.replace(dir, out).replace('db.sqlite', 'empty.sqlite'));
+  expect((await cli('deploy')).applied).toEqual(['001_squash', '003']);
+});

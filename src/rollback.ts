@@ -34,6 +34,7 @@ export async function rollbackPlan(
     throw diagnostic('rollback_range');
   const scripts = [];
   for (const file of applied.slice(boundary).reverse()) {
+    if (file.sql.startsWith('-- tgm-squash-v1 ')) throw diagnostic('squash_invalid');
     const sql = await readFile(path.join(dir, 'rollback', `${file.id}.sql`), 'utf8').catch(() => {
       throw diagnostic('rollback_missing', file.id);
     });
