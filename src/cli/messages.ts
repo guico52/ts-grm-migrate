@@ -19,6 +19,9 @@ Commands:
   seed [-- <args...>]          Run the configured seed script
   baseline [-n <name>]         Adopt existing tables without executing business DDL
   deploy                       Apply pending migrations
+  --require-plan <file>        Require verified plan (deploy) [--accept-risk <digest>]
+  --out <file.json>            Save review plan (plan --pending)
+  --plan <file.json>           Verify plan and write <file.json>.verified.json (verify)
   push                         Sync the database without migration history
   status                       Show migration status
   validate                     Check history integrity, allowing pending files
@@ -150,6 +153,9 @@ const zhCN = {
   seed [-- <参数...>]          运行配置的 seed 脚本
   baseline [-n <name>]         接管既有表，仅记录基线
   deploy                       应用待处理迁移
+  --require-plan <file>        部署要求已验证清单 [--accept-risk <摘要>]
+  --out <file.json>            保存审查清单（plan --pending）
+  --plan <file.json>           验证并生成 <file.json>.verified.json（verify）
   push                         同步数据库，不记录迁移历史
   status                       查看迁移状态
   validate                     只读校验迁移历史，允许待应用文件

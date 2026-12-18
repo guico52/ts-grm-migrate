@@ -201,10 +201,16 @@ export class Migrator {
   }
 
   /** 应用所有未应用的迁移（deploy 路径，无交互） */
-  async deploy(): Promise<DeployResult> {
-    return await this._withLocks(true, async () => {
+  async deploy(
+    preflight?: (files: readonly MigrationFile[], applied: number) => Promise<void>,
+  ): Promise<DeployResult> {
+    return await this._withLocks(!preflight, async () => {
       const { files, pending } = await this._validatedHistory();
       for (const file of pending) filePolicy(file.sql, this._options.ddl.dialect);
+      if (preflight) {
+        await preflight(files, files.length - pending.length);
+        await this._options.history.ensureTable();
+      }
       const appliedNow: Array<string> = [];
       for (const file of pending) {
         await this._applyOne(file);

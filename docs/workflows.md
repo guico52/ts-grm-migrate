@@ -87,3 +87,13 @@ verify_migrations:
 ### Reviewing SQL files
 
 `plan` compares schemas. Use `plan --pending` against a readable database to validate history and display the exact pending SQL in order, including data-only changes. Keep its output private. Use `lint` offline for all files. Both report IDs, SHA-256 and numbered lexical classifications. Exit 1 requires inspection for anything beyond recognized simple table creation, including indexes, data changes, destructive operations and unknown constructs. Comments and quoted strings are tokenized, but procedural SQL and dialect extensions can obscure boundaries. This is a heuristic, never a safety certification. Neither command executes migration SQL.
+
+### Deploying a reviewed plan
+
+```sh
+tgm plan --pending --out review.json
+tgm verify --target memory --plan review.json
+tgm deploy --require-plan review.json.verified.json
+```
+
+Use a readable database, even for an empty starting state. Initialize missing legacy snapshots before planning. Use docker or podman for servers. Keep each new JSON file in trusted CI storage. These checksums detect changes but provide no signature or authorization. The plan binds the dialect, schema scope, model, ordered SQL and snapshots, and applied prefix. It can be reused across equivalent databases. No SQL text or credentials are included. A review finding still writes the plan and exits 1. Inspect the SQL before continuing and pass `--accept-risk <reviewed digest>` on deploy only after approval. Never automatically approve the current digest. Under both locks, deploy checks the verified file and applied snapshot before executing migrations, then enforces strict drift checks after commit. Unexpected drift after commit requires investigation. Regenerate after any history change, including partial success.

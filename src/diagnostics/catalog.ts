@@ -1,5 +1,21 @@
 /** 成对的中英诊断模板。路径、SQL、标识符等取值不做翻译。 */
 export const diagnostics = {
+  plan_path: {
+    en: 'Use a new .json plan path with plan --pending, verify --plan or deploy --require-plan.',
+    'zh-CN': '请为 plan --pending、verify --plan 或 deploy --require-plan 指定 .json 清单路径。',
+  },
+  plan_changed: {
+    en: 'Invalid or stale review plan. Regenerate and verify the pending plan.',
+    'zh-CN': '审查清单无效或已过期。请重新生成待执行清单并验证。',
+  },
+  plan_risk: {
+    en: 'Review pending SQL before passing --accept-risk {0}.',
+    'zh-CN': '请先审查待执行 SQL，再传入 --accept-risk {0}。',
+  },
+  plan_drift: {
+    en: 'Database differs from the applied snapshot. Inspect tgm diff before deployment.',
+    'zh-CN': '数据库与已应用快照不符。请先运行 tgm diff 核对。',
+  },
   flow_checkpoints_1: { en: 'No migration to snapshot.', 'zh-CN': '没有可建立快照的迁移。' },
   flow_checkpoints_2: {
     en: 'Conflicting migration parent at {0}: expected {1}, found {2}. Rebase unpublished changes.',

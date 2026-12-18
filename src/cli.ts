@@ -18,11 +18,12 @@ import { diagnostic } from './diagnostics/error.js';
 import type { DestructiveChange, Diff } from './diff/types.js';
 import type { SchemaDrift } from './drift.js';
 import { abnormalDrift } from './drift.js';
+import { manifestPath } from './manifest.js';
 import { MigrationAbortedError, type MigrationProgress } from './migrator.js';
 import type { Runtime } from './runtime.js';
 import { createRuntime } from './runtime.js';
 import { runSeed } from './seed.js';
-import { workflow, workflowCommands } from './workflow.js';
+import { deploymentGuard, workflow, workflowCommands } from './workflow.js';
 
 export type { ParsedArgs, RunOptions } from './cli/types.js';
 
@@ -252,7 +253,7 @@ async function execute(
   }
 
   const allowed: Record<string, string[]> = {
-    deploy: ['strict', 'json'],
+    deploy: ['strict', 'json', 'require-plan', 'accept-risk'],
     validate: ['json'],
     status: ['strict', 'json'],
     check: ['json'],
@@ -293,6 +294,14 @@ async function execute(
     return code;
   }
 
+  const required = flags.has('require-plan')
+    ? manifestPath(cwd, flags.get('require-plan'))
+    : undefined;
+  if (
+    flags.has('accept-risk') &&
+    (!required || !/^[a-f0-9]{64}$/.test(String(flags.get('accept-risk'))))
+  )
+    throw diagnostic('plan_path');
   const runtime = await createRuntime(config, cwd, {
     confirm: options.confirm ?? makeConfirm(flags.has('force'), errorLog, m),
     driftLanguage: language,
@@ -344,7 +353,19 @@ async function execute(
         return 0;
       }
       case 'deploy':
-        return await runDeploy(runtime, dbLabel, log, errorLog, m, detail, strict, report);
+        return await runDeploy(
+          runtime,
+          dbLabel,
+          log,
+          errorLog,
+          m,
+          detail,
+          strict || !!required,
+          report,
+          required
+            ? deploymentGuard(config, cwd, runtime, required, flags.get('accept-risk'))
+            : undefined,
+        );
       case 'push':
         return await runPush(runtime, dbLabel, log, errorLog, m, detail, flags.has('dry-run'));
       case 'validate': {
@@ -434,8 +455,9 @@ async function runDeploy(
   detail: boolean,
   strict: boolean,
   report?: Report,
+  guard?: ReturnType<typeof deploymentGuard>,
 ): Promise<number> {
-  const result = await runtime.migrator.deploy();
+  const result = await runtime.migrator.deploy(guard);
   report?.(result);
   if (result.applied.length === 0) {
     log(m.deployNoop(dbLabel));

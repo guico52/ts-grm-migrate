@@ -6,6 +6,7 @@ import { diagnostic } from './diagnostics/error.js';
 import { SchemaDiffer } from './differ.js';
 import { describeDiff } from './drift.js';
 import { acquireProcessLock } from './lock.js';
+import { assertFiles, manifest, manifestPath, matchManifest, writeManifest } from './manifest.js';
 import { nextMigrationId, toSqlFile } from './migrator.js';
 import { inspectRisks, planRisks } from './planner.js';
 import { pull } from './pull.js';
@@ -74,9 +75,9 @@ export async function workflow(
   };
   const allowed: Record<string, string[]> = {
     pull: ['tables', 'schema', 'out', 'write'],
-    verify: ['target', 'init-snapshot'],
+    verify: ['target', 'init-snapshot', 'plan'],
     generate: ['name', 'preview', 'from', 'interactive'],
-    plan: ['offline', 'pending'],
+    plan: ['offline', 'pending', 'out'],
     lint: [],
     create: ['name', 'rollback'],
     history: ['markdown'],
@@ -88,6 +89,11 @@ export async function workflow(
   const lock = await acquireProcessLock(path.resolve(cwd, config.lockPath ?? DEFAULT_LOCK_PATH));
   try {
     if (command === 'pull') return await pull(config, cwd, flags, log);
+    if (
+      (command === 'plan' && flags.has('out') && !flags.has('pending')) ||
+      (flags.has('plan') && flags.has('init-snapshot'))
+    )
+      throw diagnostic('plan_path');
     const base = flags.get('from');
     if (base !== undefined && (!flags.has('preview') || typeof base !== 'string'))
       throw diagnostic('flow_workflow_8');
@@ -181,6 +187,17 @@ export async function workflow(
           ),
         );
         if (command === 'plan') log(selected[i]!.sql);
+      }
+      if (flags.has('out')) {
+        const plan = manifest(
+          config,
+          files,
+          points,
+          start,
+          managed(await offlineTools(config, cwd).targetSchema(), config),
+        );
+        await writeManifest(manifestPath(cwd, flags.get('out')), plan, false);
+        log(plan.digest);
       }
       return reviews.some((r) => r.requiresReview) ? 1 : 0;
     }
@@ -291,13 +308,24 @@ export async function workflow(
           throw diagnostic('sqlite_replay_external', file.id);
       }
     }
+    const input = flags.has('plan') ? manifestPath(cwd, flags.get('plan')) : undefined;
+    const targetModel = input
+      ? managed(await offlineTools(config, cwd).targetSchema(), config)
+      : undefined;
+    const plan = input
+      ? await matchManifest(input, false, (applied) =>
+          manifest(config, files, points, applied, targetModel!),
+        )
+      : undefined;
     // The process lock pins the input files. Replay uses a separate lock inside its own target.
     return await replayTarget(
       { ...config, lockPath: `${lock.path}.replay` },
       cwd,
       flags.get('target'),
       async (runtime) => {
-        const result = await runtime.migrator.deploy();
+        const result = await runtime.migrator.deploy(async (replayFiles) =>
+          assertFiles(files, replayFiles),
+        );
         const model = managed(await runtime.targetSchema(), config);
         const current = await actual(runtime, config);
         const count = last
@@ -312,6 +340,10 @@ export async function workflow(
           );
           log(`Initialized ${head.id}.snapshot.json`);
         } else if (!last && points.size) throw diagnostic('flow_workflow_14');
+        if (input && plan) {
+          await writeManifest(`${input}.verified.json`, plan, true);
+          log(plan.digest);
+        }
         log(`Verified ${result.applied.length} migrations.`);
         return 0;
       },
@@ -319,4 +351,35 @@ export async function workflow(
   } finally {
     await lock.release();
   }
+}
+
+export function deploymentGuard(
+  config: MigrateConfig,
+  cwd: string,
+  runtime: Runtime,
+  file: string,
+  approval: unknown,
+) {
+  return async (files: readonly import('./store.js').MigrationFile[], applied: number) => {
+    const dialect = config.dialect ?? 'postgres';
+    const store = new FileMigrationStore(
+      path.resolve(cwd, config.migrationsDir ?? DEFAULT_MIGRATIONS_DIR),
+      dialect,
+    );
+    const history = await store.loadHistory();
+    assertFiles(files, history.files);
+    const model = managed(await runtime.targetSchema(), config);
+    const plan = await matchManifest(file, true, () =>
+      manifest(config, files, history.points, applied, model),
+    );
+    if (plan.pending.some((r) => r.requiresReview) && approval !== plan.digest)
+      throw diagnostic('plan_risk', plan.digest);
+    const expected = applied ? history.points.get(files[applied - 1]!.id) : { tables: [] };
+    if (!expected) throw diagnostic('flow_workflow_13', files[applied - 1]!.id);
+    const diff = new SchemaDiffer(dialect).diff(
+      await actual(runtime, config),
+      managed(expected, config),
+    );
+    if (diff.changes.length) throw diagnostic('plan_drift');
+  };
 }

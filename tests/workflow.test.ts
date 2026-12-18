@@ -39,6 +39,54 @@ describe('versioned migration workflow', () => {
       errorLog: (m) => logs.push(m),
     });
   const verify = () => cli('verify', '--target', 'memory');
+  it('pins replay and locked deployment to the reviewed files and applied prefix', async () => {
+    const plan = path.join(root, 'plan.json');
+    const verified = `${plan}.verified.json`;
+    new Database(db).close();
+    await cli('generate');
+    expect(await cli('plan', '--pending', '--out', plan)).toBe(0);
+    await expect(cli('deploy', '--require-plan', plan)).rejects.toThrow(/stale/);
+    expect(await cli('verify', '--target', 'memory', '--plan', plan)).toBe(0);
+    const original = await readFile(verified, 'utf8');
+    await writeFile(verified, original.replace('create-table', 'unknown'));
+    await expect(cli('deploy', '--require-plan', verified)).rejects.toThrow(/stale/);
+    await writeFile(verified, original);
+    const extra = path.join(dir, 'zzz.sql');
+    await writeFile(extra, 'DELETE FROM AUTHOR;');
+    await expect(cli('deploy', '--require-plan', verified)).rejects.toThrow(/stale/);
+    await rm(extra);
+    const app = new Database(db);
+    expect(app.prepare('select name from sqlite_master').all()).toEqual([]);
+    app.close();
+    expect(await cli('deploy', '--require-plan', verified)).toBe(0);
+    await expect(cli('deploy', '--require-plan', verified)).rejects.toThrow(/stale/);
+  });
+
+  it('requires digest-specific approval and blocks drift before a data-only delete', async () => {
+    await cli('generate');
+    await cli('deploy');
+    const app = new Database(db);
+    app.exec("insert into AUTHOR(ID, NAME) values (1,'example')");
+    await cli('create', '-n', 'cleanup');
+    const sql = path.join(dir, `${logs.at(-1)!}.sql`);
+    await writeFile(sql, 'DELETE FROM AUTHOR;');
+    expect(await cli('verify', '--target', 'memory', '--init-snapshot')).toBe(0);
+    const plan = path.join(root, 'cleanup.json');
+    expect(await cli('plan', '--pending', '--out', plan)).toBe(1);
+    const digest = logs.at(-1)!;
+    expect(await cli('verify', '--target', 'memory', '--plan', plan)).toBe(0);
+    const deploy = (...args: string[]) =>
+      cli('deploy', '--require-plan', `${plan}.verified.json`, ...args);
+    await expect(deploy()).rejects.toThrow(/accept-risk/);
+    await expect(deploy('--accept-risk', '0'.repeat(64))).rejects.toThrow(/accept-risk/);
+    app.exec('create table EXTRA(id integer)');
+    await expect(deploy('--accept-risk', digest)).rejects.toThrow(/tgm diff/);
+    expect(app.prepare('select ID from AUTHOR').all()).toHaveLength(1);
+    app.exec('drop table EXTRA');
+    expect(await deploy('--accept-risk', digest)).toBe(0);
+    expect(app.prepare('select ID from AUTHOR').all()).toHaveLength(0);
+    app.close();
+  });
   it('reviews actual pending data SQL even when the model matches', async () => {
     await cli('generate');
     expect(await cli('lint'), logs.join(' ')).toBe(0);
