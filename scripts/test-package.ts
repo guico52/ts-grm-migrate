@@ -17,6 +17,9 @@ try {
   const archive = path.join(dir, 'migrate.tgz');
   console.log(run('corepack', ['yarn', 'pack', '--out', archive], root));
   const listing = run('tar', ['-tzf', archive]).trim().split('\n');
+  assert(listing.includes('package/docs/examples/adapter.ts'));
+  assert(listing.includes('package/scripts/example-backfill.ts'));
+  assert(!listing.some((p) => /ROADMAP|UPSTREAM-METADATA|\.local\./.test(p)));
   assert(listing.includes('package/LICENSE'));
   assert(listing.includes('package/THIRD_PARTY_NOTICES.md'));
   assert(listing.includes('package/LICENSES/Apache-2.0.txt'));

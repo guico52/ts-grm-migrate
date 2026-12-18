@@ -33,11 +33,11 @@ metadata: { MEMBER: {
 } },
 ```
 
-先改表名再改列名。也可使用 `generate --interactive` 明确选择。配置映射时使用 generate 与 deploy，完成后移除映射。注释限 PostgreSQL 和 MySQL。等价索引或约束只改名不会生成 DDL，移除声明也不会自动删除手工索引。需要时手写 SQL。
+MySQL 将唯一索引回读为 UNIQUE 约束，修改或移除声明前请核查约束差异。先改表名再改列名。也可使用 `generate --interactive` 明确选择。配置映射时使用 generate 与 deploy，完成后移除映射。注释限 PostgreSQL 和 MySQL。等价索引或约束只改名不会生成 DDL，移除声明也不会自动删除手工索引。需要时手写 SQL。
 
 `plan --offline` 输出有序 SQL 与待检项。`plan` 在线检查 NULL、重复值、孤立引用和长度。blocked 或在线 unknown 返回 1。检查结果可能因并发写入失效，review 仍需人工评估。大表先评估锁、空间和运行时间。
 
-新增必填列时先允许 NULL，让应用双写。按主键分批回填，用 `WHERE display_name IS NULL` 记录剩余工作，每批独立提交并报告剩余行数。重启时从第一条未填记录继续。见仓库中的 [SQLite 示例](../../scripts/example-backfill.ts) 和[中断测试](../../tests/backfill.test.ts)。确认无 NULL 后切换读取，停用旧写入，再收紧约束，最后移除旧列。
+新增必填列时先允许 NULL，让应用双写。按主键分批回填，用 `WHERE display_name IS NULL` 记录剩余工作，每批独立提交并报告剩余行数。重启时从第一条未填记录继续。见仓库中的 [SQLite 示例](../../scripts/example-backfill.ts)。确认无 NULL 后切换读取，停用旧写入，再收紧约束，最后移除旧列。
 
 ## 手写 SQL 和故障恢复
 
@@ -64,13 +64,13 @@ create index concurrently author_partial on author(name) where age is not null;
 | SQL Server 2022 | Identity、命名默认约束 | 单 Schema 常规表和约束 | 跨 Schema 外键拒绝，Identity 切换手工处理 |
 | Oracle Free 23 | Identity、普通约束 | 常规表和索引 | Sequence 手写，PL/SQL 块由外部工具处理 |
 
-结构引擎支持有序复合键，pull 只覆盖可表达的子集。复杂引用与 CHECK 表达式应核对目录回读结果。未管理对象不参与完整性证明。不要压缩共享历史。先在空库和带数据的升级副本分别验证完整历史与基线方案的结构、行值及后续升级结果。Seed 显式调用，使用唯一键和幂等更新。部署钩子建议由 CI 单独编排和记录重试状态。
+结构引擎支持有序复合键，pull 只覆盖可表达的子集。选择表时，范围外的特殊结构会在解析前过滤。复杂引用与 CHECK 表达式应核对目录回读结果。未管理对象不参与完整性证明。不要压缩共享历史。先在空库和带数据的升级副本分别验证完整历史与基线方案的结构、行值及后续升级结果。Seed 显式调用，使用唯一键和幂等更新。部署钩子建议由 CI 单独编排和记录重试状态。
 
 ## 契约和 GitLab CI
 
 `validate` 允许待部署文件，`status --strict` 要求全部应用。`check`、`deploy --strict` 在结构不符时失败。这四个命令支持 `--json`，成功 0，失败 1。读取 command、ok、exitCode、reason，兼容新增字段。reason 可为 null、invalid_options、history_error、pending、drift、execution_error。部署报告包含 durationMs、applied，执行中失败时可有 failedAt 和 recovery。不要解析本地化文本。
 
-历史表继续使用 id、checksum、applied_at、rolled_back_at、failed、error、logs。快照外层 version 1 保存 dialect、id、parent、SQL 前缀摘要和正文摘要，内层 formatVersion 1 保存 Schema。摘要用于发现意外改动，不是签名。未知格式停止读取，升级应先备份并用支持该格式的版本验证。公共 TypeScript API 以包根和 `ts-grm-migrate/ddl` 导出为准。外部适配器将字段转换为 Schema，使用 toSnapshot / fromSnapshot、SchemaDiffer、planRisks 和对应方言生成器。见[独立消费端](../../scripts/test-ddl-package.ts)，浏览器和 Bun 无需 ORM 或驱动。
+历史表继续使用 id、checksum、applied_at、rolled_back_at、failed、error、logs。快照外层 version 1 保存 dialect、id、parent、SQL 前缀摘要和正文摘要，内层 formatVersion 1 保存 Schema。摘要用于发现意外改动，不是签名。未知格式停止读取，升级应先备份并用支持该格式的版本验证。公共 TypeScript API 以包根和 `ts-grm-migrate/ddl` 导出为准。外部适配器将字段转换为 Schema，使用 toSnapshot / fromSnapshot、SchemaDiffer、planRisks 和对应方言生成器。见[独立消费端](../examples/adapter.ts)，浏览器和 Bun 无需 ORM 或驱动。
 
 在已安装锁定依赖的可信 GitLab Runner 上使用本机 Docker。仅对审核过的代码开放容器权限。
 

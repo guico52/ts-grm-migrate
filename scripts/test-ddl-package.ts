@@ -80,7 +80,7 @@ try {
   );
   await writeFile(
     path.join(app, 'main.ts'),
-    `import { PostgresDdlGenerator, SqliteDdlGenerator, SchemaDiffer, emptySchema, toSnapshot, fromSnapshot, planRisks } from 'ts-grm-migrate/ddl';\nimport type { Column, Schema } from 'ts-grm-migrate/ddl';\n\nconst id: Column = {\n  name: 'ID', type: 'integer', nullable: false, length: undefined, default: undefined,\n  autoIncrement: true, autoIncrementManaged: true, ordinal: 1, comment: undefined,\n};\nconst target: Schema = {\n  tables: [{\n    name: 'USER', columns: [id], indexes: [],\n    constraints: [{ kind: 'PRIMARY_KEY', name: undefined, columns: ['ID'], implicit: undefined }],\n  }],\n};\nconst restored = fromSnapshot(toSnapshot(target));\nconst diff = new SchemaDiffer().diff(emptySchema(), restored);\nconst sqlite = new SqliteDdlGenerator().statements(new SchemaDiffer('sqlite').diff(emptySchema(), restored));\nif (!sqlite.length || planRisks(diff, 'postgres').length) throw new Error('unexpected plan');\nconst sql: ReadonlyArray<string> = new PostgresDdlGenerator().statements(diff);\nif (sql.length === 0) throw new Error('expected SQL');\nconsole.log('consumer ok', sql.length);\n`,
+    await readFile(path.join(app, 'node_modules/ts-grm-migrate/docs/examples/adapter.ts'), 'utf8'),
   );
 
   console.log(
@@ -103,7 +103,8 @@ try {
   // 非 Node 运行时 smoke test（Bun 不在时跳过）。
   try {
     const bunOutput = run('bun', ['run', 'main.ts'], app);
-    assert.match(bunOutput, /consumer ok/);
+    assert.match(bunOutput, /sqlite create table/i);
+    assert.match(bunOutput, /postgres create table/i);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     console.log('bun not found; skipping non-Node runtime smoke test');

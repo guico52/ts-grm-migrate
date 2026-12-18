@@ -19,6 +19,7 @@
   "files": [
     "dist",
     "docs",
+    "scripts/example-backfill.ts",
     "CHANGELOG.md",
     "CONTRIBUTING.md",
     "SECURITY.md",

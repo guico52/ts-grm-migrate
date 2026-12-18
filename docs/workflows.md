@@ -33,11 +33,11 @@ metadata: { MEMBER: {
 } },
 ```
 
-Map tables before columns or use `generate --interactive` to choose explicitly. Use generate and deploy for configured renames, then remove the mappings. Column comments require PostgreSQL or MySQL. Equivalent index or constraint name changes produce no DDL. Removing a declaration leaves manual indexes alone. Write explicit SQL where needed.
+MySQL reads unique indexes as UNIQUE constraints. Review constraint changes before removing declarations. Map tables before columns or use `generate --interactive` to choose explicitly. Use generate and deploy for configured renames, then remove the mappings. Column comments require PostgreSQL or MySQL. Equivalent index or constraint name changes produce no DDL. Removing a declaration leaves manual indexes alone. Write explicit SQL where needed.
 
 `plan --offline` prints ordered SQL and outstanding checks. Online `plan` probes NULLs, duplicate values, orphan references and length limits. Blocked or online unknown checks return 1. Concurrent writes can invalidate results. Review lock duration and disk usage for large indexes.
 
-Expand with a nullable column and start dual writes. Backfill by primary key in committed batches. The predicate `WHERE display_name IS NULL` tracks remaining work across restarts. Report remaining rows after each batch. See the repository [SQLite example](../scripts/example-backfill.ts) and [interruption test](../tests/backfill.test.ts). Verify zero NULLs, switch reads, retire legacy writes, enforce constraints and finally drop obsolete columns.
+Expand with a nullable column and start dual writes. Backfill by primary key in committed batches. The predicate `WHERE display_name IS NULL` tracks remaining work across restarts. Report remaining rows after each batch. See the repository [SQLite example](../scripts/example-backfill.ts). Verify zero NULLs, switch reads, retire legacy writes, enforce constraints and finally drop obsolete columns.
 
 ## Custom SQL and recovery
 
@@ -64,13 +64,13 @@ Only PostgreSQL accepts the first three directives. Assertions require a single-
 | SQL Server 2022 | Identity, named defaults | Ordinary single-schema tables and constraints | Cross-schema FKs refused. Change Identity manually |
 | Oracle Free 23 | Identity, ordinary constraints | Ordinary tables and indexes | Write Sequence SQL manually. Run PL/SQL blocks externally |
 
-The schema engine preserves composite key order. Pull supports a narrower subset. Review complex references and CHECK expressions after catalog round trips. Verification covers managed objects. Keep shared history intact until fresh and populated upgrade copies prove equivalent schema, row values and future upgrades for both full and baseline paths. Run seed explicitly with unique keys and idempotent updates. Keep hooks in CI with separate retry records.
+The schema engine preserves composite key order. Pull supports a narrower subset and filters non-selected tables before catalog parsing. Review complex references and CHECK expressions after catalog round trips. Verification covers managed objects. Keep shared history intact until fresh and populated upgrade copies prove equivalent schema, row values and future upgrades for both full and baseline paths. Run seed explicitly with unique keys and idempotent updates. Keep hooks in CI with separate retry records.
 
 ## Contracts and GitLab CI
 
 `validate` permits pending files. `status --strict` requires none. `check` and `deploy --strict` fail on drift. These commands accept `--json` and exit 0 on success or 1 on failure. Read command, ok, exitCode and reason, allowing additional fields. Reasons are null, invalid_options, history_error, pending, drift or execution_error. Deployment adds durationMs and applied, with failedAt and recovery on file failures. Avoid parsing localized text.
 
-History retains id, checksum, applied_at, rolled_back_at, failed, error and logs. Checkpoint version 1 includes dialect, id, parent, SQL prefix hash, body digest and a formatVersion 1 Schema snapshot. Hashes detect accidental edits and provide no authentication. Unknown formats stop loading. Back up before upgrading and verify with a compatible reader. Public TypeScript entry points are the package root and `ts-grm-migrate/ddl`. Map external fields into Schema, then use toSnapshot / fromSnapshot, SchemaDiffer, planRisks and dialect generators. The [standalone consumer](../scripts/test-ddl-package.ts) demonstrates browser bundling and Bun without ORM or drivers.
+History retains id, checksum, applied_at, rolled_back_at, failed, error and logs. Checkpoint version 1 includes dialect, id, parent, SQL prefix hash, body digest and a formatVersion 1 Schema snapshot. Hashes detect accidental edits and provide no authentication. Unknown formats stop loading. Back up before upgrading and verify with a compatible reader. Public TypeScript entry points are the package root and `ts-grm-migrate/ddl`. Map external fields into Schema, then use toSnapshot / fromSnapshot, SchemaDiffer, planRisks and dialect generators. The [standalone consumer](examples/adapter.ts) demonstrates browser bundling and Bun without ORM or drivers.
 
 Use a trusted GitLab Runner with locked dependencies installed and a local Docker daemon. Restrict container access to reviewed code.
 
