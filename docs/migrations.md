@@ -2,7 +2,7 @@
 
 English | [简体中文](zh-CN/migrations.md)
 
-Start from an empty database, or adopt supported existing tables using `baseline` and an explicit table management scope. Models must be supplied; reverse model generation is not supported.
+Start from an empty database, or adopt supported existing tables using `baseline` and an explicit table management scope. The unreleased build adds [pull, generate and verify](workflows.md) for model discovery, offline generation and isolated replay.
 
 ## Adopt existing databases and exclude tables
 
@@ -94,7 +94,7 @@ alter table "item" alter column "quantity" type integer
 
 For a non-null column on a table containing rows, use an appropriate staged change: add a nullable column, backfill data, then set `NOT NULL`. For a rename, update the model and replace the generated drop/add statements with explicit rename SQL that preserves the data.
 
-Some changes, including SQLite rebuilds and PostgreSQL / SQL Server / Oracle identity changes, are rejected before an SQL file can be generated. Create the SQL file manually and apply it through `deploy`. A safe SQLite rebuild must preserve rows, incoming foreign keys, indexes, and triggers. An identity change must account for existing values and the generator's next value. Test custom SQL against an isolated database that has the preceding migrations applied.
+Some changes, including unsupported SQLite rebuilds and PostgreSQL / SQL Server / Oracle identity changes, are rejected before an SQL file can be generated. Create the SQL file manually and apply it through `deploy`. A safe SQLite rebuild must preserve rows, incoming foreign keys, indexes, and triggers. An identity change must account for existing values and the generator's next value. Test custom SQL against an isolated database that has the preceding migrations applied.
 
 If SQL was already executed manually, create the corresponding file and run:
 
@@ -121,7 +121,7 @@ npx tgm check       # 0: model matches; 1: drift or an error
 
 `check` reads the database without creating schemas, changing tables, or writing history. For SQLite it requires the specified file to exist. `dev` and `deploy` report remaining drift as a warning. `push` returns 1 if the post-sync comparison still finds differences. Cancellation returns 1. CHECK differences are reported too: unproven expression equivalence is not silently ignored. Conservative comparisons can report equivalent expressions; inspect these cases rather than assuming every warning is a migration failure.
 
-There is deliberately no shadow database. Replaying a second database would add provisioning, permissions, execution time, and dialect-specific management to a small ORM companion. The chosen checks cover applied-file integrity and database-versus-model differences; they do not prove that all migration history reproduces the database. Validate releases by applying the full history to an isolated empty database yourself.
+The unreleased build adds [pull, generate and verify](workflows.md) for model discovery, offline generation and isolated replay.
 
 Supported CHECK expressions round-trip through catalog formatting; other expressions are compared conservatively. SQLite retains NUMERIC affinity separately from REAL, reads CHECK constraints and partial index predicates, and drops referencing tables before their parents. Cyclic table drops are rejected. Special indexes are retained outside model index management, but operations that could rewrite their columns or manage those indexes are rejected. Generated/hidden columns and unsupported constraint semantics are rejected rather than flattened into ordinary structures.
 

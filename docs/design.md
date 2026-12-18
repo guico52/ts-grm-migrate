@@ -57,10 +57,10 @@ Automatic table drops are disabled by default since `0.1.0-alpha.10` and require
 
 `src/drift.ts` rereads the database after migration and compares it with the current model. It does not replay every migration file, so it cannot prove that history and database have never diverged. Applied-file checksum checks detect file modification.
 
-SQLite changes that require table rebuilding currently fail explicitly. A safe rebuild also needs to handle external foreign keys, indexes, and data migration; simply renaming the old table is insufficient. See the [README](../README.md#databases-and-configuration) for other dialect limitations.
+SQLite rebuilds copy rows transactionally and check foreign keys. Unsupported objects block execution.
 
 ## Verifying changes
 
 Run `corepack yarn check` for static checks, build, and local tests. Database tests use `corepack yarn test:postgres-mysql` and `corepack yarn test:servers`; ordinary tests skip those cases when the database environment is absent. See [compatibility](compatibility.md) for version-range validation.
 
-The lifecycle starts with an empty database or a verified baseline of supported existing tables. `excludeTables` defines unmanaged physical tables; cross-boundary foreign keys are conservatively restricted. Shadow databases are deliberately omitted to avoid provisioning and replay costs. `check` is a read-only strict model comparison and does not replay migration history. See [migration workflows](migrations.md).
+The lifecycle starts with an empty database or a verified baseline of supported existing tables. `excludeTables` defines unmanaged physical tables; cross-boundary foreign keys are conservatively restricted. The unreleased build adds [pull, generate and verify](workflows.md) for model discovery, offline generation and isolated replay.

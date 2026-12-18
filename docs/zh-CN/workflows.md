@@ -1,0 +1,84 @@
+# 从迁移生成到部署验证
+
+[English](../workflows.md) · 本文适用于未发布的工作区版本。安装与依赖见[兼容性说明](compatibility.md)。
+
+## 首次使用与升级
+
+新项目从空历史执行以下流程。SQLite 使用 `memory`，服务端数据库改用本机 `podman` 或 `docker`。后者需要容器权限、可用镜像和本机回环端口。使用 SQL Server 镜像前需接受其许可条款。
+
+```sh
+tgm generate -n init --preview
+tgm generate -n init
+tgm history --markdown
+tgm verify --target memory
+tgm validate --json
+tgm deploy --strict --json
+tgm status --strict --json
+tgm diff
+```
+
+- 从 alpha.11 升级时，备份数据库与迁移目录，先运行 `validate`。保留原 SQL、ID、checksum 和 `_migrations`。用与历史末尾一致的模型运行 `tgm verify --target memory --init-snapshot`，核对成功才写入 `<id>.snapshot.json`。之后再修改模型并生成迁移。无需对已有历史重新执行 baseline。
+- 已有数据但没有历史时，先用 `tgm pull --tables PERSON,TEAM --out ./models.ts` 查看差异，确认后加 `--write`。支持配置 `modelNames: { PERSON: 'Person' }`、`excludeTables` 和方言支持的 `--schema`。检查 REVIEW 提示、跨范围外键、关联方向和两列中间表推断。生成文件的内容摘要保护手工修改。配置模型后先执行 `check`，再执行 `baseline` 和上面的快照初始化。仅执行过 push 的空历史无法重放建表过程。
+- `generate` 离线比较最近快照与模型。一次目录重命名提交 `<id>.tgm/{migration.sql,snapshot.json}`。保留整个目录，禁止修改已共享文件。重复 ID、错误父节点、摘要错误都会阻断读取。合并分支时先用 `generate --from <共同祖先ID> --preview` 或 `--from root --preview` 核对。仅在确认分支尾部从未部署后，将自己的未发布文件移出目录，保留主线，再生成和重放。
+- `verify` 新建空目标并重放，分别比较重放结果与末尾快照、快照与模型。它不接受应用库地址。配置、模型及 SQL 都是可信输入，隔离数据库不能隔离任意代码。`diff` 按已应用末尾 ID 查找快照，忽略正常待部署文件。缺失对应快照时停止。`check` 直接比较在线库与当前模型。
+
+## 变更审查
+
+```ts
+// defineConfig 中使用物理名称
+renames: [{ from: 'PERSON', to: 'MEMBER' }, { table: 'MEMBER', from: 'NAME', to: 'LABEL' }],
+metadata: { MEMBER: {
+  indexes: [{ name: 'member_label', columns: ['LABEL', 'ID'] }],
+  comments: { LABEL: 'Display label' },
+} },
+```
+
+先改表名再改列名。也可使用 `generate --interactive` 明确选择。配置映射时使用 generate 与 deploy，完成后移除映射。注释限 PostgreSQL 和 MySQL。等价索引或约束只改名不会生成 DDL，移除声明也不会自动删除手工索引。需要时手写 SQL。
+
+`plan --offline` 输出有序 SQL 与待检项。`plan` 在线检查 NULL、重复值、孤立引用和长度。blocked 或在线 unknown 返回 1。检查结果可能因并发写入失效，review 仍需人工评估。大表先评估锁、空间和运行时间。
+
+新增必填列时先允许 NULL，让应用双写。按主键分批回填，用 `WHERE display_name IS NULL` 记录剩余工作，每批独立提交并报告剩余行数。重启时从第一条未填记录继续。见仓库中的 [SQLite 示例](../../scripts/example-backfill.ts) 和[中断测试](../../tests/backfill.test.ts)。确认无 NULL 后切换读取，停用旧写入，再收紧约束，最后移除旧列。
+
+## 手写 SQL 和故障恢复
+
+用 `tgm create -n online --rollback` 创建普通 SQL 和可选的 `rollback/<id>.sql`。部署前填入审核过的语句。手写文件后重新验证并初始化末尾快照。以下 PostgreSQL 文件将并发建索引放在事务外。
+
+```sql
+-- tgm:transaction off
+-- tgm:lock-timeout 4s
+-- tgm:statement-timeout 60s
+-- tgm:before select 1 as ok
+-- tgm:after select count(*)::int as ok from pg_indexes where schemaname=current_schema() and indexname='author_partial'
+create index concurrently author_partial on author(name) where age is not null;
+```
+
+只有 PostgreSQL 接受前三项。断言须为单行 SELECT，无分号，返回一行且 ok 为 1、'1' 或 true。MySQL 和 Oracle 的 DDL 可能隐式提交。进程中断、锁超时或记账失败后，检查 status、数据库对象和已提交文件。确认实际成功才用 `resolve --applied <id>`。需重试时先人工回退并核对，再用 `resolve --rolled-back <id>` 修正历史。该命令不会执行回退脚本。严格部署若仅对账失败，已提交的文件仍然有效。
+
+## 方言边界
+
+| 实测环境 | 可读取 | 可生成并执行 | 手写或拒绝 |
+| --- | --- | --- | --- |
+| SQLite / better-sqlite3 | 主外键、CHECK、部分索引 | 常规表、受限重建、复制、恢复索引和外键检查 | 触发器、视图、AUTOINCREMENT 等会阻止重建，内存重放拒绝 ATTACH 和 VACUUM |
+| PostgreSQL 17 | 枚举类型名、部分索引 | 普通约束、索引、注释 | 枚举定义、USING、并发索引手写 |
+| MySQL 8.4 | 字符集、排序规则 | 常规 InnoDB 表、索引、注释 | 生成列拒绝，ALGORITHM=INPLACE 与 LOCK=NONE 需逐操作验证 |
+| SQL Server 2022 | Identity、命名默认约束 | 单 Schema 常规表和约束 | 跨 Schema 外键拒绝，Identity 切换手工处理 |
+| Oracle Free 23 | Identity、普通约束 | 常规表和索引 | Sequence 手写，PL/SQL 块由外部工具处理 |
+
+结构引擎支持有序复合键，pull 只覆盖可表达的子集。复杂引用与 CHECK 表达式应核对目录回读结果。未管理对象不参与完整性证明。不要压缩共享历史。先在空库和带数据的升级副本分别验证完整历史与基线方案的结构、行值及后续升级结果。Seed 显式调用，使用唯一键和幂等更新。部署钩子建议由 CI 单独编排和记录重试状态。
+
+## 契约和 GitLab CI
+
+`validate` 允许待部署文件，`status --strict` 要求全部应用。`check`、`deploy --strict` 在结构不符时失败。这四个命令支持 `--json`，成功 0，失败 1。读取 command、ok、exitCode、reason，兼容新增字段。reason 可为 null、invalid_options、history_error、pending、drift、execution_error。部署报告包含 durationMs、applied，执行中失败时可有 failedAt 和 recovery。不要解析本地化文本。
+
+历史表继续使用 id、checksum、applied_at、rolled_back_at、failed、error、logs。快照外层 version 1 保存 dialect、id、parent、SQL 前缀摘要和正文摘要，内层 formatVersion 1 保存 Schema。摘要用于发现意外改动，不是签名。未知格式停止读取，升级应先备份并用支持该格式的版本验证。公共 TypeScript API 以包根和 `ts-grm-migrate/ddl` 导出为准。外部适配器将字段转换为 Schema，使用 toSnapshot / fromSnapshot、SchemaDiffer、planRisks 和对应方言生成器。见[独立消费端](../../scripts/test-ddl-package.ts)，浏览器和 Bun 无需 ORM 或驱动。
+
+在已安装锁定依赖的可信 GitLab Runner 上使用本机 Docker。仅对审核过的代码开放容器权限。
+
+```yaml
+verify_migrations:
+  script:
+    - npx --no-install tgm history --markdown > migrations.md
+    - npx --no-install tgm verify --target docker
+  artifacts:
+    paths: [migrations.md]
+```

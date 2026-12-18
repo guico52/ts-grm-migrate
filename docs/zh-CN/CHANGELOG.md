@@ -6,6 +6,10 @@
 
 发布日期按 Asia/Shanghai 时区记录；版本及功能归属已核对 npm registry 和对应发布包。
 
+## 未发布
+
+- 增加严格历史校验、JSON 部署报告、快照生成、隔离重放、结构预检、受限 SQLite 重建、模型反向生成及独立 DDL 接口。升级步骤与兼容边界见[工作流](workflows.md)。
+
 ## 0.1.0-alpha.11（2026-11-30）
 
 - 新增 `ts-grm-migrate/ddl` 子路径：框架无关的 DDL 层（纯 `Schema`/`Diff` 类型、`SchemaDiffer`、五个方言生成器、共享 SQL 工具），运行时图与类型声明都不依赖 `node:*` 或 `@ts-grm/*`。适用于运行时元数据（多租户 / 低代码表结构）以及浏览器、Worker、Deno、Bun。内嵌 SHA-256 与 `node:crypto` 逐字节一致，超长标识符截断结果不变。

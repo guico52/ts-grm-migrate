@@ -4,7 +4,7 @@ English | [简体中文](docs/zh-CN/README.md)
 
 Database schema migrations for [ts-grm](https://github.com/babyfish-ct/ts-grm). Manage database versions with SQL migration files while keeping your ts-grm models as the source of truth. No separate schema file or code generation is required.
 
-Start from an empty database, or adopt supported existing tables with `tgm baseline`. Use `excludeTables` with exact names, globs or RegExp to leave selected physical tables unmanaged. Models must be supplied by the application; reverse model generation is not supported. A shadow database is deliberately omitted; see [migration workflows and design tradeoffs](docs/migrations.md).
+Start from an empty database, or adopt supported existing tables with `tgm baseline`. Use `excludeTables` with exact names, globs or RegExp to leave selected physical tables unmanaged. The unreleased build supports model generation for selected tables, offline migrations and isolated replay. See the [upgrade and deployment guide](docs/workflows.md).
 
 ## Features
 
@@ -251,7 +251,7 @@ const diff = new SchemaDiffer().diff(emptySchema(), target);
 const alterSql = new PostgresDdlGenerator().statements(diff);
 ```
 
-Both calls are pure: the same `Schema` always produces the same SQL. `Schema` is plain JSON-serializable data, and the snapshot written by the migration engine uses exactly this shape.
+Both calls are pure: the same `Schema` always produces the same SQL. `Schema` is plain JSON-serializable data, and the versioned snapshot contains this structure.
 
 Notes:
 
@@ -268,7 +268,7 @@ This entry point does **not** read a database, load models, compare against migr
 | `dialect` | Driver dependency | Supported scope |
 | --- | --- | --- |
 | `postgres` (default) | `pg` | PostgreSQL; default schema `public` |
-| `sqlite` | `better-sqlite3` | Basic migrations; table rebuilds are not implemented |
+| `sqlite` | `better-sqlite3` | Basic migrations and guarded rebuilds in the workspace build |
 | `mysql` | `mysql2` | MySQL 8.0.16+, InnoDB, `lower_case_table_names=0` |
 | `mssql` | `mssql` | SQL Server 2016+; default schema `dbo`; tested on SQL Server 2022 |
 | `oracle` | `oracledb` | Oracle 19c+; default schema is the login user; tested on Oracle Free 23 |

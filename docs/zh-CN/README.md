@@ -5,7 +5,7 @@
 [ts-grm](https://github.com/babyfish-ct/ts-grm) 的数据库 schema 迁移工具 —— 像 Prisma Migrate 那样管理数据库版本，
 但**模型就是你写的 ts-grm 代码**，不需要额外的 schema 文件，也没有代码生成步骤。
 
-支持从空数据库开始，也支持通过 `tgm baseline` 接管受支持的既有表。使用 `excludeTables` 的精确名称、glob 或 RegExp 可将指定物理表排除在管理范围外。模型需要自行提供，暂不支持从数据库反向生成模型。主动不采用影子库的取舍见 [迁移工作流](migrations.md)。
+支持从空数据库开始，也支持通过 `tgm baseline` 接管受支持的既有表。使用 `excludeTables` 的精确名称、glob 或 RegExp 可将指定物理表排除在管理范围外。未发布版本支持从部分表生成模型、离线生成迁移和隔离重放。见[升级与部署指南](workflows.md)。
 
 ## 功能清单
 
@@ -267,7 +267,7 @@ const diff = new SchemaDiffer().diff(emptySchema(), target);
 const alterSql = new PostgresDdlGenerator().statements(diff);
 ```
 
-两个调用都是纯函数：同一份 `Schema` 永远产出同一份 SQL。`Schema` 是可 JSON 序列化的纯数据，迁移引擎写出的快照就是同一形状。
+两个调用都是纯函数：同一份 `Schema` 永远产出同一份 SQL。`Schema` 是可 JSON 序列化的纯数据，版本化快照中包含这份结构。
 
 注意：
 
@@ -284,7 +284,7 @@ const alterSql = new PostgresDdlGenerator().statements(diff);
 | `dialect` | 驱动依赖 | 支持范围 |
 | --- | --- | --- |
 | `postgres`（默认） | `pg` | PostgreSQL，schema 默认 `public` |
-| `sqlite` | `better-sqlite3` | 基础迁移；需要重建表的变更尚未实现 |
+| `sqlite` | `better-sqlite3` | 基础迁移，工作区版本支持受限表重建 |
 | `mysql` | `mysql2` | MySQL 8.0.16+ / InnoDB，`lower_case_table_names=0` |
 | `mssql` | `mssql` | SQL Server 2016+，schema 默认 `dbo`；已验证 SQL Server 2022 |
 | `oracle` | `oracledb` | Oracle 19c+，schema 默认登录用户；已验证 Oracle Free 23 |

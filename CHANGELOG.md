@@ -6,6 +6,10 @@ English | [简体中文](docs/zh-CN/CHANGELOG.md)
 
 Release dates use Asia/Shanghai. Versions and feature ownership were verified against npm registry metadata and published packages.
 
+## Unreleased
+
+- Added strict history checks, JSON deployment reports, snapshot generation, isolated replay, risk checks, guarded SQLite rebuilds, model discovery and standalone DDL exports. See [upgrade steps and limits](docs/workflows.md).
+
 ## 0.1.0-alpha.11 (2026-11-30)
 
 - Add the `ts-grm-migrate/ddl` subpath: a framework-agnostic DDL layer (plain `Schema`/`Diff` types, `SchemaDiffer`, five dialect generators, shared SQL helpers) whose runtime graph and type declarations import neither `node:*` nor `@ts-grm/*`. Intended for runtime metadata (tenant/low-code schemas) and browsers, Workers, Deno, or Bun. The embedded SHA-256 matches `node:crypto` byte-for-byte, so long-identifier truncation is unchanged.
