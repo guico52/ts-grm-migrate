@@ -5,6 +5,7 @@ import type { Table } from '../schema/model.js';
 interface Rebuild {
   name: string;
   source: Table;
+  retained: string[];
   managed: string[];
 }
 
@@ -95,7 +96,19 @@ export class SqliteSqlExecutor implements SqlExecutor {
     db.exec(rebuilds.length ? 'begin immediate' : 'begin');
     try {
       const indexes: string[] = [];
-      for (const { name, source, managed } of rebuilds) {
+      // Offline rename mappings describe the post-rename schema. Apply only the
+      // generated rename prefix inside the same rollback boundary before inspection.
+      const pending = [...statements];
+      if (rebuilds.length && pending[0]) {
+        const prefix = pending[0].match(
+          /^(?:alter table "(?:[^"]|"")*" rename (?:column "(?:[^"]|"")*" )?to "(?:[^"]|"")*";\s*)+/i,
+        )?.[0];
+        if (prefix) {
+          db.exec(prefix);
+          pending[0] = pending[0].slice(prefix.length);
+        }
+      }
+      for (const { name, source, managed, retained } of rebuilds) {
         const columns = source.columns.map((c) => c.name);
         const current = await new SqliteIntrospector({ query: this }).introspect({
           excludeTables: [new RegExp(`^(?!${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$)`)],
@@ -106,6 +119,11 @@ export class SqliteSqlExecutor implements SqlExecutor {
             source.columns.find((x) => x.name === c.name)?.default === undefined,
         );
         if (
+          current.tables[0]?.indexes.some(
+            (i) =>
+              !managed.includes(i.name) &&
+              (i.unsupported || i.columns.some((col) => !retained.includes(col))),
+          ) ||
           unexpectedDefault ||
           new SchemaDiffer('sqlite').diff(current, { tables: [source] }).changes.length
         )
@@ -129,7 +147,7 @@ export class SqliteSqlExecutor implements SqlExecutor {
           if (obj.type === 'index' && obj.sql && !managed.includes(String(obj.name)))
             indexes.push(String(obj.sql));
       }
-      for (const sql of statements) {
+      for (const sql of pending) {
         // exec 而非 prepare：迁移文件里往往是整段 SQL 文本（可能含多条语句）
         this._database.exec(sql);
       }

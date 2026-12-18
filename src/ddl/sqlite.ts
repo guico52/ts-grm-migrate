@@ -98,8 +98,7 @@ export class SqliteDdlGenerator implements DdlGenerator {
   }
 
   private _alterTable(change: AlterTable, context?: DdlContext): ReadonlyArray<string> {
-    // 索引变更：SQLite 独立支持，无需重建
-    const sql: Array<string> = [...this._indexChanges(q(change.table), change.indexes)];
+    const sql: Array<string> = [];
 
     const needRebuild =
       change.columns.some((c) => c.kind !== 'ADD_COLUMN') || change.constraints.length > 0;
@@ -112,7 +111,8 @@ export class SqliteDdlGenerator implements DdlGenerator {
         }
       }
     }
-    return sql;
+    // New index keys may refer to columns added by this migration.
+    return [...sql, ...this._indexChanges(q(change.table), change.indexes)];
   }
 
   /** 纯 ADD_COLUMN 原地执行（SQLite 对 not null / unique 有额外限制，注释提示） */
@@ -156,6 +156,7 @@ export class SqliteDdlGenerator implements DdlGenerator {
     const marker = JSON.stringify({
       name,
       source: from,
+      retained: common.map((c) => c.name),
       managed: [
         ...to.indexes.map((i) => i.name),
         ...change.indexes.filter((i) => i.kind === 'DROP_INDEX').map((i) => i.index.name),

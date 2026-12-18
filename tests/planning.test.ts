@@ -170,3 +170,72 @@ it('refuses to erase live defaults missing from an offline rebuild source', asyn
   expect(db.prepare('select n from abc').pluck().get()).toBe('ok');
   db.close();
 });
+
+it('creates indexes only after adding their columns', async () => {
+  const { db, query, read } = fixture();
+  const from = await read();
+  const to = {
+    tables: from.tables.map((t) =>
+      t.name !== 'parent'
+        ? t
+        : {
+            ...t,
+            columns: [...t.columns, { ...t.columns[1]!, name: 'fresh', ordinal: 4 }],
+            indexes: [
+              ...t.indexes,
+              { name: 'by_fresh', columns: ['fresh'], unique: false, predicate: undefined },
+            ],
+          },
+    ),
+  };
+  const sql = new SqliteDdlGenerator().statements(new SchemaDiffer('sqlite').diff(from, to), {
+    from,
+    to,
+  });
+  await query.executeStatements([toSqlFile(sql)]);
+  expect(db.prepare("select name from pragma_index_info('by_fresh')").pluck().all()).toEqual([
+    'fresh',
+  ]);
+  db.close();
+});
+it('preflights rebuilds after mapped renames and rejects losing indexed columns', async () => {
+  const { db, query, read } = fixture();
+  const from = await read();
+  const target = {
+    tables: from.tables.map((t) =>
+      t.name !== 'parent'
+        ? t
+        : {
+            ...t,
+            columns: t.columns.map((c) => (c.name === 'val' ? { ...c, name: 'note' } : c)),
+          },
+    ),
+  };
+  const mapped = await renameSchema(from, target, 'sqlite', [
+    { table: 'parent', from: 'val', to: 'note' },
+  ]);
+  const rebuild = (drop: string) => {
+    const to = {
+      tables: mapped.from.tables.map((t) =>
+        t.name !== 'parent'
+          ? t
+          : {
+              ...t,
+              indexes: [],
+              indexesManaged: false,
+              columns: t.columns.filter((c) => c.name !== drop),
+            },
+      ),
+    };
+    const sql = new SqliteDdlGenerator().statements(
+      new SchemaDiffer('sqlite').diff(mapped.from, to),
+      { from: mapped.from, to },
+    );
+    return query.executeStatements([toSqlFile([...mapped.sql, ...sql])]);
+  };
+  await expect(rebuild('note')).rejects.toThrow();
+  expect(db.prepare('select extra from parent where id=1').pluck().get()).toBe('x');
+  await rebuild('extra');
+  expect(db.prepare('select note from parent where id=1').pluck().get()).toBe('a');
+  db.close();
+});
