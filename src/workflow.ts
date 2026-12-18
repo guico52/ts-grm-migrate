@@ -11,7 +11,7 @@ import { describeDiff } from './drift.js';
 import { acquireProcessLock } from './lock.js';
 import { assertFiles, manifest, manifestPath, matchManifest, writeManifest } from './manifest.js';
 import { nextMigrationId, toSqlFile } from './migrator.js';
-import { inspectRisks, planRisks } from './planner.js';
+import { assessImpact, inspectRisks, planRisks } from './planner.js';
 import { pull } from './pull.js';
 import { renameSchema } from './rename.js';
 import { replayTarget } from './replay.js';
@@ -262,8 +262,20 @@ export async function workflow(
           throw diagnostic('flow_workflow_7');
         const risks = planRisks(diff, dialect, config.schema, applied);
         if (runtime) await inspectRisks(risks, runtime.executor);
+        const impacts = await assessImpact(
+          diff,
+          dialect,
+          runtime?.executor,
+          config.schema,
+          applied,
+        );
+        for (const impact of impacts)
+          log(
+            `IMPACT ${impact.table} rows≈${impact.estimatedRows ?? 'unknown'} lock=${impact.lock} rewrite=${impact.rewrite} ${impact.advice}`,
+          );
         report?.({
           summary: {
+            impacts,
             risks: risks.map(({ table, count, level }) => ({ table, count, level })),
             changes: diff.changes.map((c) => c.kind),
           },

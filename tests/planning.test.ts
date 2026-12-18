@@ -272,3 +272,17 @@ it('queries pre-rename names and never keeps stale counts after an inconclusive 
   expect(probe.count).toBeUndefined();
   db.close();
 });
+
+it('leaves unavailable row estimates and unsupported locks unknown', async () => {
+  const { assessImpact } = await import('../src/planner');
+  const diff = {
+    changes: [{ kind: 'DROP_TABLE' as const, table: 'huge', foreignKeyNames: [] }],
+    destructive: [],
+  };
+  expect(await assessImpact(diff, 'sqlite')).toMatchObject([
+    { estimatedRows: null, lock: 'unknown' },
+  ]);
+  expect(
+    await assessImpact(diff, 'postgres', { query: async () => ({ rows: [{ estimate: -1 }] }) }),
+  ).toMatchObject([{ estimatedRows: null, rewrite: 'drop' }]);
+});

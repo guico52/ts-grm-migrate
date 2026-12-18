@@ -99,7 +99,7 @@ export function planRisks(
       if (c.kind === 'PRIMARY_KEY')
         check(
           'backfill NULL primary key values before adding the key',
-          `${t} where ${c.columns.map((n) => column(n) + ' is null').join(' or ')}`,
+          `${t} where ${c.columns.map((n) => `${column(n)} is null`).join(' or ')}`,
         );
       if (c.kind === 'FOREIGN_KEY') {
         const populated = c.columns.map((n) => `src.${column(n)} is not null`).join(' and ');
@@ -156,4 +156,74 @@ export async function inspectRisks(risks: Risk[], db: SqlQueryable) {
       risk.level = 'unknown';
     }
   }
+}
+
+/** Catalog estimates only. A server may choose a stricter lock or a table copy. */
+export async function assessImpact(
+  diff: Diff,
+  dialect: DialectName,
+  db?: SqlQueryable,
+  schema = 'public',
+  renames: readonly { table?: string; from: string; to: string }[] = [],
+) {
+  const impacts = [];
+  for (const change of diff.changes) {
+    if (change.kind === 'CREATE_TABLE') continue;
+    const table = change.table;
+    const original = renames.find((r) => !r.table && r.to === table)?.from ?? table;
+    let estimatedRows: number | null = null;
+    if (db && (dialect === 'postgres' || dialect === 'mysql')) {
+      try {
+        const { rows } =
+          dialect === 'postgres'
+            ? await db.query(
+                'select c.reltuples as estimate from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname=$1 and c.relname=$2',
+                [schema, original],
+              )
+            : await db.query(
+                'select TABLE_ROWS as estimate from information_schema.tables where table_schema=database() and table_name=?',
+                [original],
+              );
+        const raw = rows[0]?.estimate;
+        if (raw != null && Number.isFinite(Number(raw)) && Number(raw) >= 0)
+          estimatedRows = Math.round(Number(raw));
+      } catch {
+        /* Restricted catalogs leave the estimate unknown. */
+      }
+    }
+    const indexOnly =
+      change.kind === 'ALTER_TABLE' &&
+      !change.columns.length &&
+      !change.constraints.length &&
+      change.indexes.length > 0;
+    const supported = dialect === 'postgres' || dialect === 'mysql';
+    const advice =
+      indexOnly && dialect === 'postgres'
+        ? 'Review CREATE/DROP INDEX CONCURRENTLY outside a transaction'
+        : indexOnly && dialect === 'mysql'
+          ? 'Test ALGORITHM=INPLACE, LOCK=NONE on a replica'
+          : change.kind === 'DROP_TABLE'
+            ? 'Stop writes and retain a backup before removal'
+            : 'Expand, backfill in batches, validate, then contract';
+    impacts.push({
+      table,
+      estimatedRows,
+      lock: !supported
+        ? 'unknown'
+        : dialect === 'mysql'
+          ? 'metadata-lock'
+          : indexOnly
+            ? 'writes-may-block'
+            : 'exclusive-possible',
+      rewrite: !supported
+        ? 'unknown'
+        : indexOnly
+          ? 'index-build'
+          : change.kind === 'DROP_TABLE'
+            ? 'drop'
+            : 'possible',
+      advice,
+    });
+  }
+  return impacts;
 }

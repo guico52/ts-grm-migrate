@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { bindConstraintNames } from '../src/checkpoints';
 import { MysqlDdlGenerator, SchemaDiffer } from '../src/ddl-entry';
 import { splitOracleSql } from '../src/executor/oracle';
+import { assessImpact } from '../src/planner';
 import { filePolicy } from '../src/policy';
 import { renameSchema } from '../src/rename';
 import { replayTarget } from '../src/replay';
@@ -44,6 +45,33 @@ for (const dialect of ['postgres', 'mysql', 'mssql', 'oracle'] as const) {
           await sql(
             'create table pair_child (y int not null, b int not null, constraint fk_pair foreign key (y,b) references pair_parent(z,a) on delete cascade)',
           );
+          if (dialect === 'postgres' || dialect === 'mysql') {
+            await sql('insert into pair_parent values(1,1)');
+            await sql(dialect === 'postgres' ? 'analyze pair_parent' : 'analyze table pair_parent');
+            const [impact] = await assessImpact(
+              {
+                changes: [
+                  {
+                    kind: 'ALTER_TABLE',
+                    table: 'pair_parent',
+                    columns: [],
+                    constraints: [],
+                    indexes: [
+                      {
+                        kind: 'DROP_INDEX',
+                        index: { name: 'idx', columns: ['z'], unique: false, predicate: undefined },
+                      },
+                    ],
+                  },
+                ],
+                destructive: [],
+              },
+              dialect,
+              db,
+            );
+            expect(impact?.estimatedRows).toBeGreaterThanOrEqual(0);
+            expect(impact?.advice).toMatch(/CONCURRENTLY|INPLACE/);
+          }
           const original = await introspector.introspect();
           const fk = original.tables
             .flatMap((t) => t.constraints)
