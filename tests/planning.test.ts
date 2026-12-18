@@ -239,3 +239,36 @@ it('preflights rebuilds after mapped renames and rejects losing indexed columns'
   expect(db.prepare('select note from parent where id=1').pluck().get()).toBe('a');
   db.close();
 });
+it('queries pre-rename names and never keeps stale counts after an inconclusive probe', async () => {
+  const { db, read, query } = fixture();
+  const from = await read();
+  const parent = from.tables.find((t) => t.name === 'parent')!;
+  const to = {
+    tables: [
+      {
+        ...parent,
+        name: 'people',
+        columns: parent.columns.map((c) =>
+          c.name === 'val' ? { ...c, name: 'label', nullable: false } : c,
+        ),
+      },
+    ],
+  };
+  const mapped = await renameSchema({ tables: [parent] }, to, 'sqlite', [
+    { from: 'parent', to: 'people' },
+    { table: 'people', from: 'val', to: 'label' },
+  ]);
+  const risks = planRisks(
+    new SchemaDiffer('sqlite').diff(mapped.from, to),
+    'sqlite',
+    undefined,
+    mapped.applied,
+  );
+  await inspectRisks(risks, query);
+  const probe = risks.find((r) => r.query)!;
+  expect(probe).toMatchObject({ level: 'blocked', count: 1 });
+  await inspectRisks(risks, { query: async () => ({ rows: [{ violations: null }] }) });
+  expect(probe.level).toBe('unknown');
+  expect(probe.count).toBeUndefined();
+  db.close();
+});

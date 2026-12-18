@@ -21,6 +21,7 @@ export async function renameSchema(
 ) {
   const q = dialect === 'mysql' ? quoteMysqlIdentifier : quoteIdentifier;
   const sql: string[] = [];
+  const applied: Rename[] = [];
   const renamedTables = new Set<string>();
   let tables = source.tables;
   const literal = (s: string) => `N'${s.replaceAll("'", "''")}'`;
@@ -48,6 +49,7 @@ export async function renameSchema(
       after.some((c) => c.name === from)
     )
       throw diagnostic('flow_rename_2', from, to);
+    applied.push({ table, from, to });
     renamedTables.add(table ?? from);
     if (dialect === 'mssql') {
       const names = new ServerSql('mssql', schema ?? 'dbo');
@@ -126,5 +128,5 @@ export async function renameSchema(
       rl.close();
     }
   }
-  return { from: { tables }, sql, renamedTables };
+  return { from: { tables }, sql, renamedTables, applied };
 }

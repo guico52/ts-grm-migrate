@@ -161,6 +161,7 @@ export async function workflow(
           from,
           sql: renames,
           renamedTables,
+          applied,
         } = await renameSchema(
           scope(source),
           to,
@@ -173,7 +174,7 @@ export async function workflow(
         protect(diff, renamedTables);
         if (!config.allowDropTables && diff.changes.some((c) => c.kind === 'DROP_TABLE'))
           throw diagnostic('flow_workflow_7');
-        const risks = planRisks(diff, dialect, config.schema);
+        const risks = planRisks(diff, dialect, config.schema, applied);
         if (runtime) await inspectRisks(risks, runtime.executor);
         for (const r of risks)
           log(`${r.level.toUpperCase()} ${r.table} ${r.message} ${r.count ?? ''}`);
