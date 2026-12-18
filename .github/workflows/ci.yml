@@ -122,7 +122,7 @@ jobs:
         if: matrix.suite == 'servers' && matrix.peer == '0.0.14'
         env:
           TGM_PROBE_RUNTIME: docker
-        run: corepack yarn vitest run tests/dialect-boundaries.test.ts
+        run: corepack yarn vitest run tests/dialect-boundaries.test.ts tests/draft-servers.test.ts
 
   # 分支保护只需依赖这个固定名称；失败、取消或跳过的依赖都不能放行。
   gate:
