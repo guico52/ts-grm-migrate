@@ -22,6 +22,10 @@ function classify(tokens: string[]) {
     verb === 'CREATE' &&
     object === 'TABLE' &&
     tokens.includes('(') &&
+    tokens.at(-1) === ')' &&
+    !tokens
+      .slice(1)
+      .some((t) => /^(CREATE|GRANT|REVOKE|DENY|ATTACH|VACUUM|COPY|LOAD|INTO)$/.test(t)) &&
     !tokens.includes('AS') &&
     !tokens.includes('SELECT')
   )

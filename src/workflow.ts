@@ -184,7 +184,7 @@ export async function workflow(
       if (command === 'plan') {
         const runtime = await createRuntime(config, cwd, { readOnly: true });
         try {
-          start = (await runtime.migrator.validate()).applied.length;
+          start = (await runtime.migrator.validate(files)).applied.length;
         } finally {
           await runtime.close();
         }
@@ -315,7 +315,7 @@ export async function workflow(
     if (command === 'diff') {
       const runtime = await createRuntime(config, cwd, { readOnly: true });
       try {
-        const status = await runtime.migrator.validate();
+        const status = await runtime.migrator.validate(files);
         const id = files[status.applied.length - 1]?.id;
         const expected = id ? points.get(id) : empty;
         if (!expected) throw diagnostic('flow_workflow_13', id);

@@ -14,6 +14,8 @@ it.each([
   ['oracle', 'ALTER TABLE t DROP COLUMN v;', ['destructive']],
   ['postgres', 'TRUNCATE t; CALL a();', ['destructive', 'unknown']],
   ['sqlite', '-- empty', ['unknown']],
+  ['mssql', 'CREATE TABLE t(i int) GRANT CONTROL TO app', ['unknown']],
+  ['mysql', 'CREATE TABLE t(i int) ENGINE=InnoDB', ['unknown']],
 ] as const)('reviews %s SQL %s', (dialect, sql, statements) => {
   const result = reviewFile({ id: 'a', sortKey: 'a', sql, checksum: checksumOf(sql) }, dialect);
   expect(result.statements).toEqual(statements);

@@ -148,10 +148,38 @@ describe('versioned migration workflow', () => {
     const app = new Database(db);
     expect(app.prepare('select name from sqlite_master').all()).toEqual([]);
     app.close();
-    expect(await cli('deploy', '--require-plan', verified)).toBe(0);
+    const attempts = await Promise.all([
+      cli('deploy', '--require-plan', verified, '--json'),
+      cli('deploy', '--require-plan', verified, '--json'),
+    ]);
+    expect(attempts.sort()).toEqual([0, 1]);
+    const reports = logs.slice(-2).map((line) => JSON.parse(line));
+    expect(reports.flatMap((r) => r.applied)).toHaveLength(1);
+    expect(['lock_busy', 'plan_changed']).toContain(reports.find((r) => !r.ok).diagnostic);
     await expect(cli('deploy', '--require-plan', verified)).rejects.toThrow(/stale/);
   });
 
+  it('rejects edited, reordered or missing plain SQL before any replay or deployment', async () => {
+    new Database(db).close();
+    await mkdir(dir);
+    const one = path.join(dir, '001.sql'),
+      two = path.join(dir, '002.sql');
+    const a = 'SELECT 1;',
+      b = 'SELECT 2;';
+    await writeFile(one, a);
+    await writeFile(two, b);
+    const plan = path.join(root, 'review.json');
+    expect(await cli('plan', '--pending', '--out', plan)).toBe(1);
+    const replay = () => cli('verify', '--target', 'memory', '--plan', plan);
+    await writeFile(one, 'DELETE FROM missing;');
+    await expect(replay()).rejects.toThrow(/stale/);
+    await writeFile(one, b);
+    await writeFile(two, a);
+    await expect(replay()).rejects.toThrow(/stale/);
+    await rm(one);
+    await expect(replay()).rejects.toThrow(/stale/);
+    await expect(readFile(`${plan}.verified.json`)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
   it('requires digest-specific approval and blocks drift before a data-only delete', async () => {
     await cli('generate');
     await cli('deploy');

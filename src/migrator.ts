@@ -9,6 +9,7 @@ import { describeDiff } from './drift.js';
 import { isConfirmedRollback, type SqlExecutor } from './executor.js';
 import type { Introspector } from './introspector.js';
 import { acquireProcessLock } from './lock.js';
+import { assertFiles } from './manifest.js';
 /**
  * Migrator —— 迁移应用器：文件扫描 → 与历史比对 → 按序执行 → 记录。
  *
@@ -285,8 +286,9 @@ export class Migrator {
   }
 
   /** Validate the same history snapshot used by deploy, without locks or writes. */
-  async validate(): Promise<MigrationStatus> {
-    const { applied, pending } = await this._validatedHistory();
+  async validate(expected?: readonly MigrationFile[]): Promise<MigrationStatus> {
+    const { files, applied, pending } = await this._validatedHistory();
+    if (expected) assertFiles(expected, files);
     return this._status(applied, pending);
   }
 
