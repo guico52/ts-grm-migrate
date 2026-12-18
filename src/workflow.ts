@@ -34,8 +34,13 @@ export function managed(schema: Schema, config: MigrateConfig): Schema {
   }
   return { tables };
 }
-export async function actual(runtime: Runtime, config: MigrateConfig) {
+export async function actual(
+  runtime: Runtime,
+  config: MigrateConfig,
+  onExcludedReference?: (table: string, target: string) => void,
+) {
   return runtime.introspector.introspect({
+    onExcludedReference,
     excludeTables: [...(config.excludeTables ?? []), DEFAULT_HISTORY_TABLE],
   });
 }
@@ -78,6 +83,31 @@ export async function workflow(
     const { files, points } = await store.loadHistory(base);
     const head = files.at(-1);
     const last = head && points.get(head.id);
+    const excluded = createTableMatcher(config.excludeTables);
+    const inbound = new Map<string, string>();
+    const remember = (table: string, target: string) => {
+      inbound.set(target, table);
+    };
+    const scope = (source: Schema) => {
+      for (const table of source.tables)
+        if (excluded(table.name))
+          for (const c of table.constraints)
+            if (c.kind === 'FOREIGN_KEY') remember(table.name, c.referencedTable);
+      return managed(source, config);
+    };
+    const protect = (
+      diff: ReturnType<SchemaDiffer['diff']>,
+      renamedTables: ReadonlySet<string>,
+    ) => {
+      for (const [target, table] of inbound) {
+        if (excluded(target)) continue;
+        if (
+          diff.changes.some((c) => c.kind !== 'CREATE_TABLE' && c.table === target) ||
+          renamedTables.has(target)
+        )
+          throw diagnostic('exclude_reference', table, target);
+      }
+    };
     const empty = { tables: [] };
     if (command === 'create') {
       const name = flags.get('name');
@@ -124,11 +154,15 @@ export async function workflow(
       const runtime = offline ? undefined : await createRuntime(config, cwd, { readOnly: true });
       try {
         const tools = runtime ?? offlineTools(config, cwd);
-        const source = runtime ? await actual(runtime, config) : head ? last : empty;
+        const source = runtime ? await actual(runtime, config, remember) : head ? last : empty;
         if (!source) throw diagnostic('flow_workflow_6');
         const to = managed(await tools.targetSchema(), config);
-        const { from, sql: renames } = await renameSchema(
-          source,
+        const {
+          from,
+          sql: renames,
+          renamedTables,
+        } = await renameSchema(
+          scope(source),
           to,
           dialect,
           config.renames ?? [],
@@ -136,6 +170,7 @@ export async function workflow(
           config.schema,
         );
         const diff = differ.diff(from, to);
+        protect(diff, renamedTables);
         if (!config.allowDropTables && diff.changes.some((c) => c.kind === 'DROP_TABLE'))
           throw diagnostic('flow_workflow_7');
         const risks = planRisks(diff, dialect, config.schema);
@@ -156,8 +191,12 @@ export async function workflow(
       if (!source) throw diagnostic('flow_workflow_9');
       const { targetSchema, ddl } = offlineTools(config, cwd);
       const to = managed(await targetSchema(), config);
-      const { from, sql: renames } = await renameSchema(
-        source,
+      const {
+        from,
+        sql: renames,
+        renamedTables,
+      } = await renameSchema(
+        scope(source),
         to,
         dialect,
         config.renames ?? [],
@@ -165,6 +204,7 @@ export async function workflow(
         config.schema,
       );
       const diff = differ.diff(from, to);
+      protect(diff, renamedTables);
       if (diff.changes.some((c) => c.kind === 'DROP_TABLE') && !config.allowDropTables)
         throw diagnostic('flow_workflow_10');
       if (!diff.changes.length && !renames.length) {
@@ -195,7 +235,11 @@ export async function workflow(
         const id = files[status.applied.length - 1]?.id;
         const expected = id ? points.get(id) : empty;
         if (!expected) throw diagnostic('flow_workflow_13', id);
-        const count = compare('database → snapshot', await actual(runtime, config), expected);
+        const count = compare(
+          'database → snapshot',
+          await actual(runtime, config),
+          managed(expected, config),
+        );
         log(`${id ?? 'root'}: ${count} differences`);
         return count ? 1 : 0;
       } finally {
@@ -219,7 +263,8 @@ export async function workflow(
         const model = managed(await runtime.targetSchema(), config);
         const current = await actual(runtime, config);
         const count = last
-          ? compare('replay → snapshot', current, last) + compare('snapshot → model', last, model)
+          ? compare('replay → snapshot', current, managed(last, config)) +
+            compare('snapshot → model', managed(last, config), model)
           : compare('replay → model', current, model);
         if (count || result.drift.length) return 1;
         if (head && !last && flags.has('init-snapshot')) {

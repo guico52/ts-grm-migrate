@@ -94,6 +94,23 @@ describe('versioned migration workflow', () => {
     expect(logs.join(' ')).toContain('EXTRA');
     expect(logs.join(' ')).toContain('_init.tgm/snapshot.json');
   });
+  it('does not generate drops or drift when a previous snapshot table leaves management', async () => {
+    await cli('generate');
+    await cli('deploy', '--strict');
+    const scoped = path.join(root, 'scoped.mjs');
+    await writeFile(
+      scoped,
+      "import base from './config.mjs'; export default {...base,allowDropTables:true,excludeTables:[/^book_tag_mapping$/i]}",
+    );
+    config = scoped;
+    logs.length = 0;
+    expect(await cli('generate', '--preview')).toBe(0);
+    expect(logs.join(' ')).not.toMatch(/drop table/i);
+    expect(await cli('plan', '--offline')).toBe(0);
+    expect(logs.join(' ')).not.toMatch(/drop table/i);
+    expect(await cli('diff')).toBe(0);
+    expect(await verify()).toBe(0);
+  });
   it('seeds snapshots for legacy SQL and baseline without rewriting the source', async () => {
     await cli('push');
     expect(await verify()).toBe(1);
