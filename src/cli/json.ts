@@ -42,7 +42,10 @@ export async function runJson(
       reason = 'execution_error';
       if (error instanceof DiagnosticError) {
         output.diagnostic = error.key;
-        if (['migrator_4', 'migrator_5', 'migrator_6', 'history_order'].includes(error.key))
+        if (
+          /^(flow_checkpoints_|flow_store_|snapshot_)/.test(error.key) ||
+          ['migrator_4', 'migrator_5', 'migrator_6', 'history_order'].includes(error.key)
+        )
           reason = 'history_error';
       }
     }

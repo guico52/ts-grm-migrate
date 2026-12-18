@@ -7,6 +7,7 @@ import type { CliLanguage } from './messages.js';
 /** `parseArgs` 结果 */
 export interface ParsedArgs {
   /** 第一个位置参数（命令名） */
+  readonly invalidArguments?: boolean;
   readonly command: string | undefined;
   /** `--` 之后的参数，原样转交给 seed。 */
   readonly passthrough: ReadonlyArray<string>;

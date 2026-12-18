@@ -57,6 +57,7 @@ Configuration files:
       : 'Schema drift detected. No new migrations committed.',
   dryRunPush: 'Option --dry-run is only supported by push.',
   invalidLanguage: (value: string) => `Unsupported language "${value}". Use en or zh-CN.`,
+  badArguments: 'Invalid, missing or repeated arguments. See tgm --help.',
   invalidOption: (flag: string) => `Option --${flag} does not take a value.`,
   unknownCommand: (command: string) => `Unknown command "${command}".`,
   config: (file: string) => `Config: ${file}`,
@@ -164,6 +165,7 @@ const zhCN = {
   ${CONFIG_FILENAMES.join('\n  ')}
 `,
   invalidLanguage: (value: string) => `不支持语言 "${value}"。请使用 en 或 zh-CN。`,
+  badArguments: '参数无效、缺失或重复，请查看 tgm --help。',
   invalidOption: (flag: string) => `选项 --${flag} 不需要参数。`,
   unknownCommand: (command: string) => `未知命令 "${command}"。`,
   config: (file: string) => `配置：${file}`,

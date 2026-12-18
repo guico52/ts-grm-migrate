@@ -39,6 +39,19 @@ describe('versioned migration workflow', () => {
       errorLog: (m) => logs.push(m),
     });
   const verify = () => cli('verify', '--target', 'memory');
+  it('rejects unsupported or ambiguous deploy arguments before opening the database', async () => {
+    for (const args of [
+      ['--preview'],
+      ['--strcit'],
+      ['--strict', 'false'],
+      ['--', '--preview'],
+      ['--config', 'other'],
+    ]) {
+      expect(await cli('deploy', '--json', ...args)).toBe(1);
+      expect(JSON.parse(logs.at(-1)!)).toMatchObject({ reason: 'invalid_options', applied: [] });
+    }
+    await expect(readFile(db)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
   it('prevents SQLite replay from opening external files', async () => {
     await mkdir(dir);
     for (const sql of [`ATTACH DATABASE '${db}' AS app;`, `vacuum /* export */ into '${db}';`]) {
@@ -127,6 +140,9 @@ describe('versioned migration workflow', () => {
     const record = JSON.parse(await readFile(file, 'utf8'));
     await writeFile(file, '{');
     await expect(cli('history')).rejects.toThrow(/Invalid snapshot/);
+    new Database(db).close();
+    expect(await cli('validate', '--json')).toBe(1);
+    expect(JSON.parse(logs.at(-1)!)).toMatchObject({ reason: 'history_error' });
     record.snapshot.schema.tables = [];
     await writeFile(file, JSON.stringify(record));
     await expect(cli('deploy')).rejects.toThrow(/Invalid snapshot/);

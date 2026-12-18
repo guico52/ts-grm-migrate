@@ -54,6 +54,11 @@ const SHORT_FLAG_ALIASES: Record<string, string> = { n: 'name' };
 
 export function parseArgs(argv: ReadonlyArray<string>): ParsedArgs {
   const flags = new Map<string, string | true>();
+  let invalidArguments = false;
+  const set = (key: string, value: string | true) => {
+    if (flags.has(key)) invalidArguments = true;
+    flags.set(key, value);
+  };
   let command: string | undefined;
   let passthrough: ReadonlyArray<string> = [];
 
@@ -66,38 +71,38 @@ export function parseArgs(argv: ReadonlyArray<string>): ParsedArgs {
     if (arg.startsWith('--')) {
       const eq = arg.indexOf('=');
       if (eq >= 0) {
-        flags.set(arg.slice(2, eq), arg.slice(eq + 1));
+        set(arg.slice(2, eq), arg.slice(eq + 1));
         continue;
       }
       const name = arg.slice(2);
       const next = argv[i + 1];
       if (!BOOLEAN_FLAGS.has(name) && next != null && !next.startsWith('-')) {
-        flags.set(name, next);
+        set(name, next);
         i++;
       } else {
-        flags.set(name, true);
+        set(name, true);
       }
     } else if (arg.startsWith('-') && arg.length > 1) {
       const short = arg.slice(1);
       const eq = short.indexOf('=');
       if (eq >= 0) {
         const key = short.slice(0, eq);
-        flags.set(SHORT_FLAG_ALIASES[key] ?? key, short.slice(eq + 1));
+        set(SHORT_FLAG_ALIASES[key] ?? key, short.slice(eq + 1));
         continue;
       }
       const canonical = SHORT_FLAG_ALIASES[short];
       const next = argv[i + 1];
       if (canonical != null && next != null && !next.startsWith('-')) {
-        flags.set(canonical, next);
+        set(canonical, next);
         i++;
       } else {
-        flags.set(canonical ?? short, true);
+        set(canonical ?? short, true);
       }
     } else if (command == null) {
       command = arg;
-    }
+    } else invalidArguments = true;
   }
-  return { command, flags, passthrough };
+  return { command, flags, passthrough, ...(invalidArguments ? { invalidArguments } : {}) };
 }
 
 /**
@@ -178,6 +183,14 @@ async function execute(
 
   const detail = flags.has('detail');
   const configFlag = flags.get('config');
+  if (
+    args.invalidArguments ||
+    (command !== 'seed' && passthrough.length) ||
+    (configFlag !== undefined && (configFlag === true || !configFlag.trim()))
+  ) {
+    errorLog(m.badArguments);
+    return 1;
+  }
   const { config, path: configFile } = await loadConfig(
     cwd,
     typeof configFlag === 'string' ? configFlag : undefined,
@@ -213,6 +226,25 @@ async function execute(
     return 1;
   }
 
+  const allowed: Record<string, string[]> = {
+    deploy: ['strict', 'json'],
+    validate: ['json'],
+    status: ['strict', 'json'],
+    check: ['json'],
+    dev: ['name', 'force', 'create-only'],
+    push: ['force', 'dry-run'],
+    baseline: ['name'],
+    resolve: ['applied', 'rolled-back'],
+  };
+  for (const [flag, value] of flags) {
+    if (
+      (allowed[command] && !['config', 'lang', 'detail', ...allowed[command]].includes(flag)) ||
+      (flag === 'name' && (value === true || !value.trim()))
+    ) {
+      errorLog(m.badArguments);
+      return 1;
+    }
+  }
   if ((command === 'dev' || command === 'push') && config.renames?.length)
     throw diagnostic('rename_requires_generate');
   if (workflowCommands.includes(command))
