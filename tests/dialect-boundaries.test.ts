@@ -32,9 +32,36 @@ for (const dialect of ['postgres', 'mysql', 'mssql', 'oracle'] as const) {
         { dialect, database: { user: 'TGMAPP' }, models: ['./tests/model/model.ts'] },
         process.cwd(),
         engine,
-        async ({ executor: db, introspector }) => {
+        async ({ executor: db, introspector, ddl }) => {
           const sql = async (s: string) => db.query(s);
           const tables = async () => (await introspector.introspect()).tables;
+          // Use deliberately non-alphabetical key order to catch catalog sorting errors.
+          await sql(
+            'create table pair_parent (z int not null, a int not null, constraint pk_pair primary key (z,a), constraint ck_pair check (a > 0))',
+          );
+          await sql(
+            'create table pair_child (y int not null, b int not null, constraint fk_pair foreign key (y,b) references pair_parent(z,a) on delete cascade)',
+          );
+          const original = await introspector.introspect();
+          const fk = original.tables
+            .flatMap((t) => t.constraints)
+            .find((c) => c.kind === 'FOREIGN_KEY');
+          expect(fk?.columns.map((n) => n.toLowerCase())).toEqual(['y', 'b']);
+          expect(fk?.referencedColumns.map((n) => n.toLowerCase())).toEqual(['z', 'a']);
+          expect(fk?.onDelete).toBe('CASCADE');
+          expect(
+            original.tables.flatMap((t) => t.constraints).some((c) => c.kind === 'CHECK'),
+          ).toBe(true);
+          const drop = async () => {
+            await sql('drop table pair_child');
+            await sql('drop table pair_parent');
+          };
+          await drop();
+          await db.executeStatements(ddl.createStatements(original));
+          expect(
+            new SchemaDiffer(dialect).diff(await introspector.introspect(), original).changes,
+          ).toEqual([]);
+          await drop();
           if (dialect === 'postgres') {
             await sql("create type colour as enum ('red','blue')");
             await sql('create table probe (id integer primary key, shade text)');
