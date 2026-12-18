@@ -18,6 +18,7 @@ import {
   offlineTools,
   type Runtime,
 } from './runtime.js';
+import { sqlTokens } from './schema/checks.js';
 import type { Schema } from './schema/model.js';
 import { checksumOf, DEFAULT_HISTORY_TABLE, FileMigrationStore } from './store.js';
 import { createTableMatcher } from './table-filter.js';
@@ -198,6 +199,13 @@ export async function workflow(
         return count ? 1 : 0;
       } finally {
         await runtime.close();
+      }
+    }
+    if (dialect === 'sqlite') {
+      for (const file of files) {
+        const tokens = sqlTokens(file.sql, 'sqlite');
+        if (tokens.some((token) => /^(attach|vacuum)$/i.test(token)))
+          throw diagnostic('sqlite_replay_external', file.id);
       }
     }
     // The process lock pins the input files. Replay uses a separate lock inside its own target.

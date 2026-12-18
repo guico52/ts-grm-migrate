@@ -39,6 +39,14 @@ describe('versioned migration workflow', () => {
       errorLog: (m) => logs.push(m),
     });
   const verify = () => cli('verify', '--target', 'memory');
+  it('prevents SQLite replay from opening external files', async () => {
+    await mkdir(dir);
+    for (const sql of [`ATTACH DATABASE '${db}' AS app;`, `vacuum /* export */ into '${db}';`]) {
+      await writeFile(path.join(dir, '001.sql'), sql);
+      await expect(verify()).rejects.toThrow(/ATTACH/);
+      await expect(readFile(db)).rejects.toMatchObject({ code: 'ENOENT' });
+    }
+  });
   it('refuses a path, even an empty existing file, and never replays against the application database', async () => {
     const app = new Database(db);
     await expect(cli('verify', '--target', db)).rejects.toThrow(/memory/);
@@ -108,6 +116,8 @@ describe('versioned migration workflow', () => {
     await rm(duplicate);
     const file = path.join(source, 'snapshot.json');
     const record = JSON.parse(await readFile(file, 'utf8'));
+    await writeFile(file, '{');
+    await expect(cli('history')).rejects.toThrow(/Invalid snapshot/);
     record.snapshot.schema.tables = [];
     await writeFile(file, JSON.stringify(record));
     await expect(cli('deploy')).rejects.toThrow(/Invalid snapshot/);

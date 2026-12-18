@@ -30,6 +30,10 @@ export const diagnostics = {
     'zh-CN': '不支持该列注释 {0}.{1}。',
   },
   flow_ddl_sqlite_1: { en: 'Unsafe SQLite rebuild: {0}', 'zh-CN': '无法安全重建 SQLite 表 {0}。' },
+  sqlite_replay_external: {
+    en: 'SQLite memory replay refuses ATTACH and VACUUM in {0}.',
+    'zh-CN': 'SQLite 内存重放拒绝 {0} 中的 ATTACH 和 VACUUM。',
+  },
   flow_replay_1: { en: 'Replay requires an empty database.', 'zh-CN': '重放需要空数据库。' },
   flow_replay_2: {
     en: 'SQLite verify requires --target memory. Existing files are never accepted.',

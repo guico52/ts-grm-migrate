@@ -152,3 +152,21 @@ it('ignores name-only index and constraint changes and repeated default removal'
   expect(new SchemaDiffer('sqlite').diff(source, target).changes).toEqual([]);
   db.close();
 });
+it('refuses to erase live defaults missing from an offline rebuild source', async () => {
+  const { db, query, read } = fixture();
+  db.exec("create table abc(id integer primary key, n text default 'ok', extra text)");
+  const from = {
+    tables: (await read()).tables
+      .filter((t) => t.name === 'abc')
+      .map((t) => ({ ...t, columns: t.columns.map((c) => ({ ...c, default: undefined })) })),
+  };
+  const to = { tables: from.tables.map((t) => ({ ...t, columns: t.columns.slice(0, 2) })) };
+  const sql = new SqliteDdlGenerator().statements(new SchemaDiffer('sqlite').diff(from, to), {
+    from,
+    to,
+  });
+  await expect(query.executeStatements([toSqlFile(sql)])).rejects.toThrow();
+  db.exec("insert into abc(extra) values ('x')");
+  expect(db.prepare('select n from abc').pluck().get()).toBe('ok');
+  db.close();
+});

@@ -100,7 +100,15 @@ export class SqliteSqlExecutor implements SqlExecutor {
         const current = await new SqliteIntrospector({ query: this }).introspect({
           excludeTables: [new RegExp(`^(?!${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$)`)],
         });
-        if (new SchemaDiffer('sqlite').diff(current, { tables: [source] }).changes.length)
+        const unexpectedDefault = current.tables[0]?.columns.some(
+          (c) =>
+            c.default !== undefined &&
+            source.columns.find((x) => x.name === c.name)?.default === undefined,
+        );
+        if (
+          unexpectedDefault ||
+          new SchemaDiffer('sqlite').diff(current, { tables: [source] }).changes.length
+        )
           throw diagnostic('flow_executor_sqlite_1', name);
         const objects = db
           .prepare("select type,name,sql from sqlite_master where tbl_name=? or type='view'")

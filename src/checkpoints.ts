@@ -59,9 +59,15 @@ export async function readCheckpoints(
     if (i) prefix.update(',');
     prefix.update(JSON.stringify([file.id, file.checksum]));
     if (!file.snapshotPath) continue;
-    const { digest, ...body } = JSON.parse(
-      await readFile(path.join(dir, file.snapshotPath), 'utf8'),
-    ) as Checkpoint;
+    const json = await readFile(path.join(dir, file.snapshotPath), 'utf8');
+    let point: Checkpoint;
+    try {
+      point = JSON.parse(json);
+    } catch {
+      throw diagnostic('flow_checkpoints_3', file.id);
+    }
+    if (!point || typeof point !== 'object') throw diagnostic('flow_checkpoints_3', file.id);
+    const { digest, ...body } = point;
     if (body.parent !== (files[i - 1]?.id ?? null))
       throw diagnostic('flow_checkpoints_2', file.id, files[i - 1]?.id ?? 'root', body.parent);
     if (
