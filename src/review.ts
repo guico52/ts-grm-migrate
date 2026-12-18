@@ -1,6 +1,6 @@
 import type { DialectName } from './dialect.js';
 import { filePolicy } from './policy.js';
-import { sqlTokens } from './schema/checks.js';
+import { sqlTokenMatches } from './schema/checks.js';
 import type { MigrationFile } from './store.js';
 
 function classify(tokens: string[]) {
@@ -44,9 +44,21 @@ export function reviewFile(file: MigrationFile, dialect: DialectName) {
     if (tokens.length) statements.push(classify(tokens));
     tokens = [];
   };
-  for (const token of sqlTokens(file.sql, dialect)) {
+  const lines: number[] = [];
+  let previous = 0,
+    line = 1;
+  for (const match of sqlTokenMatches(file.sql, dialect)) {
+    const token = match[0],
+      offset = match.index;
     if (token === ';') flush();
-    else tokens.push(token.toUpperCase());
+    else {
+      if (!tokens.length) {
+        line += file.sql.slice(previous, offset).split('\n').length - 1;
+        previous = offset;
+        lines.push(line);
+      }
+      tokens.push(token.toUpperCase());
+    }
   }
   flush();
   // Executable comments, procedural bodies and escaping modes need human review.
@@ -63,6 +75,7 @@ export function reviewFile(file: MigrationFile, dialect: DialectName) {
     id: file.id,
     checksum: file.checksum,
     statements,
+    lines,
     requiresReview: statements.some((s) => s !== 'create-table'),
   };
 }

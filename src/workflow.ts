@@ -52,6 +52,7 @@ export async function actual(
 }
 
 export const workflowCommands = [
+  'graph',
   'squash',
   'bundle',
   'conflicts',
@@ -93,7 +94,8 @@ export async function workflow(
     generate: ['name', 'preview', 'from', 'interactive', 'draft'],
     finalize: ['id', 'target'],
     plan: ['offline', 'pending', 'out'],
-    lint: [],
+    lint: ['sarif'],
+    graph: ['out', 'other'],
     create: ['name', 'rollback'],
     history: ['markdown'],
     diff: [],
@@ -146,6 +148,13 @@ export async function workflow(
     }
     if (command === 'squash') {
       const summary = await squash(files, points, dialect, cwd, flags);
+      log(JSON.stringify(summary));
+      report?.({ summary });
+      return 0;
+    }
+    if (command === 'graph') {
+      const { graph } = await import('./reports.js');
+      const summary = await graph(cwd, files, dialect, flags);
       log(JSON.stringify(summary));
       report?.({ summary });
       return 0;
@@ -237,6 +246,10 @@ export async function workflow(
       }
       const selected = files.slice(start);
       const reviews = selected.map((file) => reviewFile(file, dialect));
+      if (flags.has('sarif')) {
+        const { sarif } = await import('./reports.js');
+        await sarif(cwd, dir, flags.get('sarif'), selected, reviews);
+      }
       report?.({ summary: { reviews }, reason: 'review_required' });
       log(command === 'lint' ? 'SQL lint' : 'Pending SQL');
       for (const [i, review] of reviews.entries()) {

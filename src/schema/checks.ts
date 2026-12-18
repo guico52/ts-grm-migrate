@@ -3,13 +3,17 @@ import type { DialectName } from '../dialect.js';
 
 /** SQL token 保留引号内的内容；注释不参与比较。 */
 export function sqlTokens(sql: string, dialect?: DialectName): string[] {
+  return Array.from(sqlTokenMatches(sql, dialect), (match) => match[0]);
+}
+export function* sqlTokenMatches(sql: string, dialect?: DialectName) {
   const brackets = dialect === 'postgres' ? '' : String.raw`\[(?:\]\]|[^\]])*\]|`;
   const pattern = new RegExp(
     brackets +
       String.raw`'(?:''|[^'])*'|"(?:""|[^"])*"|\x60(?:\x60\x60|[^\x60])*\x60|--[^\n]*|\/\*[\s\S]*?\*\/|::|[A-Za-z_$][\w$]*|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[^\s]`,
     'g',
   );
-  return (sql.match(pattern) ?? []).filter((t) => !t.startsWith('--') && !t.startsWith('/*'));
+  for (const match of sql.matchAll(pattern))
+    if (!match[0].startsWith('--') && !match[0].startsWith('/*')) yield match;
 }
 
 function unwrap(tokens: string[]): string[] {

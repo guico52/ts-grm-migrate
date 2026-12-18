@@ -1,5 +1,9 @@
 /** 成对的中英诊断模板。路径、SQL、标识符等取值不做翻译。 */
 export const diagnostics = {
+  report_path: {
+    en: 'Use a new .html graph or .sarif report path.',
+    'zh-CN': '请指定新的 .html 图表或 .sarif 报告路径。',
+  },
   adapter_invalid: {
     en: 'Adapter contract violation. Check version, references and deterministic output.',
     'zh-CN': '适配器契约校验失败，请检查版本、引用和输出一致性。',

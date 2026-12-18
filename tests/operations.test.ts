@@ -166,3 +166,29 @@ it.each(['postgres', 'mysql', 'sqlite', 'mssql', 'oracle'])(
     expect(await readFile(file, 'utf8')).toBe('custom');
   },
 );
+it('exports escaped branch graphs and SQL-free editor findings at statement lines', async () => {
+  const other = path.join(root, 'branch');
+  await mkdir(other);
+  for (const d of [dir, other]) await writeFile(path.join(d, '001.sql'), 'create table t(n int);');
+  await writeFile(
+    path.join(dir, '002_<secret>.sql'),
+    "-- comment\n/* hidden */\nDELETE FROM t where n='private-literal';",
+  );
+  await writeFile(path.join(other, '003.sql'), 'drop table t;');
+  const html = path.join(root, 'report.html'),
+    out = path.join(root, 'review.sarif');
+  expect(await cli('graph', '--other', other, '--out', html)).toMatchObject({
+    common: 1,
+    local: 1,
+    incoming: 1,
+  });
+  const content = await readFile(html, 'utf8');
+  expect(content).toContain('&lt;secret&gt;');
+  expect(content).not.toContain('private-literal');
+  expect((await cli('lint', '--sarif', out)).reason).toBe('review_required');
+  const report = await readFile(out, 'utf8');
+  expect(report).not.toContain('private-literal');
+  expect(JSON.parse(report).runs[0].results[0].locations[0].physicalLocation.region.startLine).toBe(
+    3,
+  );
+});

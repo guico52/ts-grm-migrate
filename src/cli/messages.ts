@@ -13,6 +13,7 @@ Commands:
   bundle --plan FILE --out DIR  Package verified SQL and runtime
   squash [--through ID]        Compact SQL history (--preview or --out DIR)
   init --dialect NAME          Scaffold config, model and CI checks
+  graph --out FILE.html [--other DIR]   Offline history graph. lint --sarif FILE.sarif
   create -n <name> [--rollback] Create SQL and optional manual recovery file
   plan [--offline]             Preview model SQL and data risks
   plan --pending               Review actual pending SQL
@@ -154,6 +155,7 @@ const zhCN = {
   bundle --plan FILE --out DIR  打包已验证 SQL 和运行时
   squash [--through ID]        压缩历史（--preview 或 --out DIR）
   init --dialect NAME          生成配置、模型和 CI 示例
+  graph --out FILE.html [--other DIR]   离线历史图。lint --sarif FILE.sarif
   create -n <name> [--rollback] 创建 SQL 和可选的手工回退文件
   plan [--offline]             预览模型 SQL 与数据风险
   plan --pending               审查实际待执行 SQL
