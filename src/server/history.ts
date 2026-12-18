@@ -125,14 +125,12 @@ export class ServerMigrationHistoryStore implements MigrationHistoryStore {
       );
     }
   }
-  async markRolledBack(id: string): Promise<boolean> {
+  async markRolledBack(id: string, connection: SqlQueryable = this.executor): Promise<boolean> {
     const c = (name: string): string => this.column(name);
     const where = `where ${c('id')}=${this.sql.param(1)}`;
-    const { rows } = await this.executor.query(`select ${c('id')} from ${this.table} ${where}`, [
-      id,
-    ]);
+    const { rows } = await connection.query(`select ${c('id')} from ${this.table} ${where}`, [id]);
     if (!rows.length) return false;
-    await this.executor.query(
+    await connection.query(
       `update ${this.table} set ${c('rolled_back_at')}=${this.now}, ${c('failed')}=0 ${where}`,
       [id],
     );

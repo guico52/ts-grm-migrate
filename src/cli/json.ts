@@ -60,6 +60,10 @@ export async function runJson(
       }
     }
   }
+  if (command === 'rollback') {
+    output.rolledBack = progress.applied;
+    if (progress.current) output.failedAt = progress.current;
+  }
   if (command === 'deploy') {
     output.durationMs = Date.now() - start;
     output.applied = progress.applied;

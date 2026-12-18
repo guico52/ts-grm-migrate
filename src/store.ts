@@ -79,7 +79,7 @@ export interface MigrationHistoryStore {
    * 不删记录 —— 什么时候回滚过、当时什么情况，都是有用的审计信息。
    * 返回是否命中记录（false = 该迁移没有历史记录）。
    */
-  markRolledBack(id: string): Promise<boolean>;
+  markRolledBack(id: string, connection?: SqlQueryable): Promise<boolean>;
 }
 
 /** 对迁移 SQL 全文计算校验和 */
@@ -328,21 +328,21 @@ export class DatabaseMigrationHistoryStore implements MigrationHistoryStore {
     );
   }
 
-  async markRolledBack(id: string): Promise<boolean> {
-    if (this._server) return this._server.markRolledBack(id);
+  async markRolledBack(
+    id: string,
+    connection: SqlQueryable = this._options.executor,
+  ): Promise<boolean> {
+    if (this._server) return this._server.markRolledBack(id, connection);
     if (this._dialect === 'mysql') {
-      const { rows } = await this._options.executor.query(
-        `select id from ${this._table} where id = ?`,
-        [id],
-      );
+      const { rows } = await connection.query(`select id from ${this._table} where id = ?`, [id]);
       if (rows.length === 0) return false;
-      await this._options.executor.query(
+      await connection.query(
         `update ${this._table} set rolled_back_at = ${this._now}, failed = false where id = ?`,
         [id],
       );
       return true;
     }
-    const { rows } = await this._options.executor.query(
+    const { rows } = await connection.query(
       `update ${this._table}
        set rolled_back_at = ${this._now},
            failed = false

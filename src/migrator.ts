@@ -10,6 +10,7 @@ import { isConfirmedRollback, type SqlExecutor } from './executor.js';
 import type { Introspector } from './introspector.js';
 import { acquireProcessLock } from './lock.js';
 import { assertFiles } from './manifest.js';
+import { assertQuery, filePolicy } from './policy.js';
 /**
  * Migrator —— 迁移应用器：文件扫描 → 与历史比对 → 按序执行 → 记录。
  *
@@ -29,7 +30,7 @@ import { assertFiles } from './manifest.js';
  *
  * 交互层（破坏性操作确认）不在这里 —— `Diff.destructive` 由 CLI 层使用。
  */
-import { assertQuery, filePolicy } from './policy.js';
+import { type RollbackOptions, rollbackPlan } from './rollback.js';
 import type { Schema } from './schema/model.js';
 import type {
   AppliedMigration,
@@ -198,6 +199,20 @@ export class Migrator {
       // 文件先落盘；记录失败时保留文件，修复后可用 resolve --applied 恢复。
       await this._options.history.recordApplied(file);
       return { migrationId: id };
+    });
+  }
+
+  async rollback(options: RollbackOptions) {
+    return this._withLocks(false, async () => {
+      const { files, applied } = await this._validatedHistory();
+      const plan = await rollbackPlan(
+        this._options.migrationsDir,
+        this._options.ddl.dialect,
+        files.slice(0, applied.length),
+        options,
+      );
+      if (!options.preview) for (const script of plan.scripts) await this._applyOne(script, true);
+      return plan;
     });
   }
 
@@ -480,7 +495,7 @@ export class Migrator {
     return result;
   }
 
-  private async _applyOne(file: MigrationFile): Promise<void> {
+  private async _applyOne(file: MigrationFile, reverse = false): Promise<void> {
     // 持久化的标记能挺过进程退出、连接丢失和 DDL 隐式提交。
     // failed 同时表示未完成的尝试：只有 resolve 能解除阻塞。
     const language = this._options.driftLanguage ?? 'en';
@@ -501,7 +516,10 @@ export class Migrator {
         async (connection) => {
           if (!this._options.executor.handlesAssertions)
             await assertQuery(connection, policy.after, 'after');
-          await this._options.history.recordApplied(file, connection);
+          if (reverse) {
+            if (!(await this._options.history.markRolledBack(file.id, connection)))
+              throw diagnostic('migrator_3', file.id);
+          } else await this._options.history.recordApplied(file, connection);
           completed = true;
         },
         policy,

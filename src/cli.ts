@@ -28,6 +28,7 @@ import { deploymentGuard, workflow, workflowCommands } from './workflow.js';
 export type { ParsedArgs, RunOptions } from './cli/types.js';
 
 const commands = [
+  'rollback',
   'dev',
   'deploy',
   'push',
@@ -254,6 +255,7 @@ async function execute(
   }
 
   const allowed: Record<string, string[]> = {
+    rollback: ['steps', 'to', 'preview', 'digest'],
     deploy: ['strict', 'require-plan', 'accept-risk'],
     validate: [],
     status: ['strict'],
@@ -311,7 +313,11 @@ async function execute(
       (report ? async () => flags.has('force') : makeConfirm(flags.has('force'), errorLog, m)),
     driftLanguage: language,
     readOnly:
-      command === 'check' || command === 'status' || command === 'validate' || flags.has('dry-run'),
+      (command === 'rollback' && flags.has('preview')) ||
+      command === 'check' ||
+      command === 'status' ||
+      command === 'validate' ||
+      flags.has('dry-run'),
     onProgress: (event: MigrationProgress) => {
       if (event.kind === 'migration-start') progress.current = event.id;
       if (event.kind === 'migration-applied') {
@@ -330,6 +336,38 @@ async function execute(
       log(m.target(dbLabel));
     }
     switch (command) {
+      case 'rollback': {
+        const steps = flags.get('steps'),
+          to = flags.get('to'),
+          digest = flags.get('digest'),
+          preview = flags.has('preview');
+        if (
+          steps === true ||
+          to === true ||
+          digest === true ||
+          (steps !== undefined && !/^[1-9]\d*$/.test(steps))
+        )
+          throw diagnostic('rollback_range');
+        const result = await runtime.migrator.rollback({
+          steps: steps === undefined ? undefined : Number(steps),
+          to,
+          digest,
+          preview,
+        });
+        report?.({
+          summary: {
+            preview,
+            digest: result.digest,
+            scripts: result.scripts.map(({ id, checksum }) => ({ id, checksum })),
+          },
+        });
+        for (const script of result.scripts) {
+          log(script.id);
+          if (preview) log(script.sql);
+        }
+        log(result.digest);
+        return 0;
+      }
       case 'baseline': {
         const name = flags.get('name');
         const result = await runtime.migrator.baseline({

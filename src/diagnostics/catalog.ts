@@ -1,5 +1,17 @@
 /** 成对的中英诊断模板。路径、SQL、标识符等取值不做翻译。 */
 export const diagnostics = {
+  rollback_digest: {
+    en: 'Preview first and supply the reviewed --digest.',
+    'zh-CN': '请先预览并传入已确认的 --digest。',
+  },
+  rollback_missing: {
+    en: 'Missing or empty rollback script for {0}.',
+    'zh-CN': '缺少 {0} 的回退脚本或脚本为空。',
+  },
+  rollback_range: {
+    en: 'Select a nonempty applied suffix with --steps or --to.',
+    'zh-CN': '请用 --steps 或 --to 指定非空的已应用尾段。',
+  },
   draft_invalid: {
     en: 'Invalid or stale draft. Generate a fresh draft on the current history.',
     'zh-CN': '草稿无效或已过期。请基于当前历史重新生成草稿。',
