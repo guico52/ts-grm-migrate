@@ -2945,8 +2945,8 @@ __metadata:
     typescript: "npm:^7.0.2"
     vitest: "npm:4.0.16"
   peerDependencies:
-    "@ts-grm/core": ">=0.0.9 <0.0.14"
-    "@ts-grm/sql": ">=0.0.9 <0.0.14"
+    "@ts-grm/core": ">=0.0.9 <0.0.15"
+    "@ts-grm/sql": ">=0.0.9 <0.0.15"
     better-sqlite3: ">=11"
     mssql: ">=12"
     mysql2: ">=3"
