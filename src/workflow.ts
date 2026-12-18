@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { branchPlan } from './branches.js';
 import { bindConstraintNames, checkpoint, publishCheckpoint } from './checkpoints.js';
 import type { Report } from './cli/json.js';
 import type { MigrateConfig } from './config.js';
@@ -50,6 +51,8 @@ export async function actual(
 }
 
 export const workflowCommands = [
+  'conflicts',
+  'rebase',
   'finalize',
   'lint',
   'pull',
@@ -78,6 +81,8 @@ export async function workflow(
     return differences.length;
   };
   const allowed: Record<string, string[]> = {
+    conflicts: ['other'],
+    rebase: ['other', 'unpublished', 'target'],
     pull: ['tables', 'schema', 'out', 'write'],
     verify: ['target', 'init-snapshot', 'plan'],
     generate: ['name', 'preview', 'from', 'interactive', 'draft'],
@@ -104,6 +109,20 @@ export async function workflow(
     if (base !== undefined && (!flags.has('preview') || typeof base !== 'string'))
       throw diagnostic('flow_workflow_8');
     const { files, points } = await store.loadHistory(base);
+    if (command === 'conflicts' || command === 'rebase') {
+      const summary = await branchPlan(
+        config,
+        cwd,
+        dir,
+        files,
+        points,
+        flags,
+        command === 'rebase',
+      );
+      log(JSON.stringify(summary));
+      report?.({ summary, reason: 'conflict' });
+      return summary.conflicts.length ? 1 : 0;
+    }
     const head = files.at(-1);
     const last = head && points.get(head.id);
     const excluded = createTableMatcher(config.excludeTables);

@@ -86,3 +86,28 @@ it('resumes pinned TypeScript data batches and rolls back interrupted writes', a
   expect((await data()).batches).toBe(0);
   expect(db.prepare('select * from items').all()).toEqual([{ n: 1 }, { n: 2 }]);
 });
+it('finds FK and object conflicts and rebases independent unpublished DDL into a draft', async () => {
+  const other = path.join(root, 'branch');
+  await mkdir(other);
+  for (const folder of [dir, other])
+    await writeFile(path.join(folder, '001.sql'), 'create table shared(id integer primary key);');
+  await writeFile(path.join(dir, '002.sql'), 'create table a(id integer primary key);');
+  const incoming = path.join(other, '003.sql');
+  await writeFile(incoming, 'create table b(id integer references a(id));');
+  expect(await cli('conflicts', '--other', other)).toMatchObject({
+    ancestor: '001',
+    conflicts: ['a'],
+    ok: false,
+  });
+  await writeFile(incoming, 'alter table a add column v text;');
+  expect((await cli('conflicts', '--other', other)).ok).toBe(false);
+  await writeFile(incoming, 'create table b(id integer primary key);');
+  const rebase = (...args: string[]) =>
+    cli('rebase', '--other', other, '--target', 'memory', ...args);
+  expect((await rebase()).ok).toBe(false);
+  const result = await rebase('--unpublished');
+  expect(result).toMatchObject({ ok: true, conflicts: [] });
+  expect(result.migrationId).toMatch(/_rebase$/);
+  expect((await cli('history')).history).toHaveLength(2);
+  expect((await cli('conflicts', '--other', other)).incoming).toEqual(['003']);
+});

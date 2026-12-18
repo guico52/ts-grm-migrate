@@ -1,5 +1,9 @@
 /** 成对的中英诊断模板。路径、SQL、标识符等取值不做翻译。 */
 export const diagnostics = {
+  branch_invalid: {
+    en: 'Check --other, --unpublished and replay order before creating a draft.',
+    'zh-CN': '请核对 --other、--unpublished 和重放顺序后再创建草稿。',
+  },
   data_changed: {
     en: 'Script or dependency lock changed. Restore the pinned inputs before resuming.',
     'zh-CN': '脚本或依赖锁文件已变动，请恢复原始输入后再继续。',
