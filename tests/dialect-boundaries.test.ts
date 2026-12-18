@@ -1,7 +1,9 @@
 import { expect, it } from 'vitest';
+import { MysqlDdlGenerator, SchemaDiffer } from '../src/ddl-entry';
 import { splitOracleSql } from '../src/executor/oracle';
 import { filePolicy } from '../src/policy';
 import { replayTarget } from '../src/replay';
+import { applyMetadata } from '../src/schema/metadata';
 
 it('rejects unsupported, malformed and duplicate migration policies', () => {
   expect(
@@ -58,6 +60,26 @@ for (const dialect of ['postgres', 'mysql', 'mssql', 'oracle'] as const) {
             const [probe] = await tables();
             expect(probe?.columns[1]?.mysql?.charset).toBe('utf8mb4');
             expect(probe?.columns[1]?.mysql?.collation).toBe('utf8mb4_bin');
+            const from = { tables: [probe!] };
+            const to = applyMetadata(from, {
+              dialect: 'mysql',
+              database: {},
+              models: [],
+              metadata: {
+                probe: {
+                  comments: { name: "Author's name" },
+                  indexes: [{ name: 'by_name_id', columns: ['name', 'id'], unique: true }],
+                },
+              },
+            });
+            const differ = new SchemaDiffer('mysql');
+            await db.executeStatements(
+              new MysqlDdlGenerator().statements(differ.diff(from, to), { from, to }),
+            );
+            const current = await introspector.introspect();
+            expect(differ.diff(current, to).changes).toEqual([]);
+            expect(current.tables[0]?.columns[1]?.mysql?.collation).toBe('utf8mb4_bin');
+            expect(current.tables[0]?.indexes.some((i) => i.name === 'name_idx')).toBe(true);
             await sql(
               'alter table probe add column doubled int generated always as (id * 2) stored',
             );
