@@ -32,6 +32,7 @@ const BOOLEAN_FLAGS = new Set([
   'markdown',
   'write',
   'offline',
+  'pending',
   'rollback',
   'interactive',
   'help',

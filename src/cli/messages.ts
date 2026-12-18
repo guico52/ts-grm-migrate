@@ -8,7 +8,9 @@ Usage: tgm <command> [options]
 Commands:
   pull [--tables A,B]          Preview models [--out path --write]
   create -n <name> [--rollback] Create SQL and optional manual recovery file
-  plan [--offline]             Preview SQL and data risks
+  plan [--offline]             Preview model SQL and data risks
+  plan --pending               Review actual pending SQL
+  lint                         Review all migration files offline
   generate [-n <name>]         Generate offline SQL and snapshot (--preview)
   verify --target <method>     Replay using memory, docker or podman [--init-snapshot]
   diff                         Compare database with applied snapshot
@@ -137,7 +139,9 @@ const zhCN = {
 命令:
   pull [--tables A,B]          预览反向模型 [--out path --write]
   create -n <name> [--rollback] 创建 SQL 和可选的手工回退文件
-  plan [--offline]             预览 SQL 与数据风险
+  plan [--offline]             预览模型 SQL 与数据风险
+  plan --pending               审查实际待执行 SQL
+  lint                         离线检查所有迁移文件
   generate [-n <name>]         离线生成 SQL 和快照（--preview 预览）
   verify --target <method>     隔离重放 memory、docker 或 podman [--init-snapshot]
   diff                         比较数据库与已应用快照

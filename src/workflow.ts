@@ -11,6 +11,7 @@ import { inspectRisks, planRisks } from './planner.js';
 import { pull } from './pull.js';
 import { renameSchema } from './rename.js';
 import { replayTarget } from './replay.js';
+import { reviewFile } from './review.js';
 import {
   createRuntime,
   DEFAULT_LOCK_PATH,
@@ -45,7 +46,16 @@ export async function actual(
   });
 }
 
-export const workflowCommands = ['pull', 'verify', 'generate', 'diff', 'history', 'plan', 'create'];
+export const workflowCommands = [
+  'lint',
+  'pull',
+  'verify',
+  'generate',
+  'diff',
+  'history',
+  'plan',
+  'create',
+];
 export async function workflow(
   command: string,
   flags: ReadonlyMap<string, true | string>,
@@ -66,7 +76,8 @@ export async function workflow(
     pull: ['tables', 'schema', 'out', 'write'],
     verify: ['target', 'init-snapshot'],
     generate: ['name', 'preview', 'from', 'interactive'],
-    plan: ['offline'],
+    plan: ['offline', 'pending'],
+    lint: [],
     create: ['name', 'rollback'],
     history: ['markdown'],
     diff: [],
@@ -148,6 +159,30 @@ export async function workflow(
         previous = point;
       }
       return 0;
+    }
+    if (command === 'lint' || (command === 'plan' && flags.has('pending'))) {
+      if (flags.has('offline')) throw diagnostic('flow_workflow_3', 'offline', command);
+      let start = 0;
+      if (command === 'plan') {
+        const runtime = await createRuntime(config, cwd, { readOnly: true });
+        try {
+          start = (await runtime.migrator.validate()).applied.length;
+        } finally {
+          await runtime.close();
+        }
+      }
+      const selected = files.slice(start);
+      const reviews = selected.map((file) => reviewFile(file, dialect));
+      log(command === 'lint' ? 'SQL lint' : 'Pending SQL');
+      for (const [i, review] of reviews.entries()) {
+        log(
+          [review.id, review.checksum, ...review.statements.map((s, j) => `#${j + 1} ${s}`)].join(
+            '  ',
+          ),
+        );
+        if (command === 'plan') log(selected[i]!.sql);
+      }
+      return reviews.some((r) => r.requiresReview) ? 1 : 0;
     }
     if (command === 'plan') {
       const offline = flags.has('offline');

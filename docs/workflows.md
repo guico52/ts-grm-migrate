@@ -83,3 +83,7 @@ verify_migrations:
   artifacts:
     paths: [migrations.md]
 ```
+
+### Reviewing SQL files
+
+`plan` compares schemas. Use `plan --pending` against a readable database to validate history and display the exact pending SQL in order, including data-only changes. Keep its output private. Use `lint` offline for all files. Both report IDs, SHA-256 and numbered lexical classifications. Exit 1 requires inspection for anything beyond recognized simple table creation, including indexes, data changes, destructive operations and unknown constructs. Comments and quoted strings are tokenized, but procedural SQL and dialect extensions can obscure boundaries. This is a heuristic, never a safety certification. Neither command executes migration SQL.

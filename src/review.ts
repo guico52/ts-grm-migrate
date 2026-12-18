@@ -1,0 +1,64 @@
+import type { DialectName } from './dialect.js';
+import { filePolicy } from './policy.js';
+import { sqlTokens } from './schema/checks.js';
+import type { MigrationFile } from './store.js';
+
+function classify(tokens: string[]) {
+  const [verb, object] = tokens;
+  if (
+    tokens.some((t) => /^(EXECUTE|EXEC|CALL|DO|BEGIN|PROCEDURE|FUNCTION|TRIGGER|PREPARE)$/.test(t))
+  )
+    return 'unknown';
+  if (tokens.includes('TRUNCATE') || tokens.includes('DROP')) return 'destructive';
+  if (
+    tokens.some(
+      (t, i) => tokens[i - 1] !== 'ON' && /^(DELETE|UPDATE|REPLACE|MERGE|UPSERT)$/.test(t),
+    )
+  )
+    return 'data-change';
+  if (tokens.includes('INSERT') || tokens.includes('ALTER') || tokens.includes('RENAME'))
+    return 'review';
+  if (
+    verb === 'CREATE' &&
+    object === 'TABLE' &&
+    tokens.includes('(') &&
+    !tokens.includes('AS') &&
+    !tokens.includes('SELECT')
+  )
+    return 'create-table';
+  if (verb === 'CREATE' && (object === 'INDEX' || (object === 'UNIQUE' && tokens[2] === 'INDEX')))
+    return 'index';
+  return 'unknown';
+}
+
+/** Conservative lexical triage only. Never use these boundaries to execute SQL. */
+export function reviewFile(file: MigrationFile, dialect: DialectName) {
+  const policy = filePolicy(file.sql, dialect);
+  const statements: string[] = [];
+  let tokens: string[] = [];
+  const flush = () => {
+    if (tokens.length) statements.push(classify(tokens));
+    tokens = [];
+  };
+  for (const token of sqlTokens(file.sql, dialect)) {
+    if (token === ';') flush();
+    else tokens.push(token.toUpperCase());
+  }
+  flush();
+  // Executable comments, procedural bodies and escaping modes need human review.
+  if (
+    !statements.length ||
+    policy.before ||
+    policy.after ||
+    policy.transaction === 'off' ||
+    (dialect === 'mysql' && /\/\*(?:M)?!|--\S|\\/i.test(file.sql)) ||
+    (dialect === 'postgres' && /\$\w*\$|\\/.test(file.sql))
+  )
+    statements.push('unknown');
+  return {
+    id: file.id,
+    checksum: file.checksum,
+    statements,
+    requiresReview: statements.some((s) => s !== 'create-table'),
+  };
+}

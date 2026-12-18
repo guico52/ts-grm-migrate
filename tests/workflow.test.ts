@@ -39,6 +39,25 @@ describe('versioned migration workflow', () => {
       errorLog: (m) => logs.push(m),
     });
   const verify = () => cli('verify', '--target', 'memory');
+  it('reviews actual pending data SQL even when the model matches', async () => {
+    await cli('generate');
+    expect(await cli('lint'), logs.join(' ')).toBe(0);
+    await expect(readFile(db)).rejects.toMatchObject({ code: 'ENOENT' });
+    await cli('deploy');
+    await cli('create', '-n', 'cleanup');
+    const id = logs.at(-1)!;
+    await writeFile(path.join(dir, `${id}.sql`), 'DELETE FROM AUTHOR;');
+    expect(await cli('plan')).toBe(0);
+    logs.length = 0;
+    expect(await cli('plan', '--pending')).toBe(1);
+    expect(logs.join(' ')).toContain('DELETE FROM AUTHOR;');
+    expect(logs.join(' ')).not.toContain('CREATE TABLE');
+    expect(logs.join(' ')).toContain('#1 data-change');
+    expect(await cli('lint')).toBe(1);
+    await expect(cli('plan', '--offline', '--pending')).rejects.toThrow();
+    expect(await cli('deploy')).toBe(0);
+    expect(await cli('plan', '--pending')).toBe(0);
+  });
   it('rejects unsupported or ambiguous deploy arguments before opening the database', async () => {
     for (const args of [
       ['--preview'],
