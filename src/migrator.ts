@@ -477,20 +477,22 @@ export class Migrator {
     // failed 同时表示未完成的尝试：只有 resolve 能解除阻塞。
     const language = this._options.driftLanguage ?? 'en';
     const policy = filePolicy(file.sql, this._options.ddl.dialect);
+    this._options.onProgress?.({ kind: 'migration-start', id: file.id });
     await this._options.history.markFailed(
       file.id,
       formatError(diagnostic('migrator_started'), language),
       file.sql,
     );
-    this._options.onProgress?.({ kind: 'migration-start', id: file.id });
     this._options.onProgress?.({ kind: 'sql', sql: file.sql });
     try {
-      await assertQuery(this._options.executor, policy.before, 'before');
+      if (!this._options.executor.handlesAssertions)
+        await assertQuery(this._options.executor, policy.before, 'before');
       let completed = false;
       await this._options.executor.executeStatements(
         [file.sql],
         async (connection) => {
-          await assertQuery(connection, policy.after, 'after');
+          if (!this._options.executor.handlesAssertions)
+            await assertQuery(connection, policy.after, 'after');
           await this._options.history.recordApplied(file, connection);
           completed = true;
         },

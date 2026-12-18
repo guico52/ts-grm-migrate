@@ -1,11 +1,12 @@
 import { asError, DiagnosticAggregateError, diagnostic } from '../diagnostics/error.js';
+import type { MigrationCompletion, SqlExecutor } from '../executor.js';
 /**
  * Postgres 版 `SqlExecutor`。
  *
  * 只依赖结构接口（`PgPoolLike` / `PgClientLike`），不 import pg 的类型 ——
  * migrate 核心因此不需要把 pg 作为运行时依赖，调用方传自己的 Pool 实例即可。
  */
-import type { MigrationCompletion, SqlExecutor } from '../executor.js';
+import { assertQuery } from '../policy.js';
 
 /** pg 的 Pool（只声明用到的部分） */
 export interface PgPoolLike {
@@ -26,6 +27,7 @@ export interface PgClientLike {
 }
 
 export class PostgresSqlExecutor implements SqlExecutor {
+  readonly handlesAssertions = true;
   private _locked: PgClientLike | undefined;
   private _acquiring = false;
   constructor(private readonly _pool: PgPoolLike) {}
@@ -67,9 +69,11 @@ export class PostgresSqlExecutor implements SqlExecutor {
         }
         await client.query('select set_config($1,$2,$3)', [key, String(ms), transactional]);
       }
+      await assertQuery(client, policy.before, 'before');
       for (const sql of statements) {
         await client.query(sql);
       }
+      await assertQuery(client, policy.after, 'after');
       await restore();
       await complete?.(client);
       if (transactional) await client.query('commit');

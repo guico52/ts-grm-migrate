@@ -98,6 +98,7 @@ describe('versioned migration workflow', () => {
     new Database(db).close();
     expect(await cli('diff')).toBe(0);
     expect(await cli('deploy', '--strict')).toBe(0);
+    expect(logs.join(' ')).toMatch(/Deployment took \d+ms.*_init/);
     expect(await cli('diff')).toBe(0);
     await writeFile(path.join(dir, 'zz.sql'), 'create table pending(id integer);');
     expect(await cli('diff')).toBe(0);

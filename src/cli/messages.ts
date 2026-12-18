@@ -71,6 +71,10 @@ Configuration files:
   devCreated: (id: string) => `Generated migration ${id}; review the SQL, then run tgm deploy.`,
   checkPassed: (target: string) => `${target} matches the model.`,
   devNoop: (target: string) => `${target} is up to date; no migration needed.`,
+  deploymentSummary: (ms: number, ids: string) =>
+    `Deployment took ${ms}ms. Committed migrations: ${ids}`,
+  deploymentFailure: (id: string) =>
+    `Failed: ${id}. Inspect tgm status and the database before tgm resolve.`,
   deployApplied: (count: number, target: string) =>
     `Applied ${count} migration${count === 1 ? '' : 's'} to ${target}.`,
   deployNoop: (target: string) => `No pending migrations for ${target}.`,
@@ -179,6 +183,9 @@ const zhCN = {
   devCreated: (id: string) => `已生成迁移 ${id}；审核 SQL 后运行 tgm deploy。`,
   checkPassed: (target: string) => `${target} 与模型一致。`,
   devNoop: (target: string) => `${target} 已是最新，无需迁移。`,
+  deploymentSummary: (ms: number, ids: string) => `部署耗时 ${ms}ms，已提交迁移：${ids}`,
+  deploymentFailure: (id: string) =>
+    `迁移 ${id} 失败。运行 tgm resolve 前，请先核对 tgm status 和数据库现状。`,
   deployApplied: (count: number, target: string) => `已在 ${target} 应用 ${count} 个迁移。`,
   deployNoop: (target: string) => `${target} 没有待应用的迁移。`,
   pushApplied: (count: number, target: string) => `已同步 ${target}（${count} 条语句）。`,

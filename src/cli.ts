@@ -128,13 +128,37 @@ export async function run(
     );
   }
   const start = Date.now();
+  let language: CliLanguage = args.flags.get('lang') === 'zh-CN' ? 'zh-CN' : 'en';
+  const summary = () =>
+    messages(language).deploymentSummary(Date.now() - start, progress.applied.join(', ') || '-');
   try {
-    return await execute(args, cwd, options, undefined, progress);
+    const code = await execute(
+      args,
+      cwd,
+      {
+        ...options,
+        onLanguage(selected) {
+          language = selected;
+          options.onLanguage?.(selected);
+        },
+      },
+      undefined,
+      progress,
+    );
+    if (
+      args.command === 'deploy' &&
+      !args.flags.has('help') &&
+      !args.flags.has('h') &&
+      (progress.applied.length || code === 0)
+    )
+      (options.log ?? console.log)(summary());
+    return code;
   } catch (error) {
-    if (args.command === 'deploy' && progress.current)
-      (options.errorLog ?? console.error)(
-        `Failed: ${progress.current}, committed: ${progress.applied.join(', ') || '-'}, ${Date.now() - start}ms. Inspect tgm status and the database before tgm resolve.`,
-      );
+    if (args.command === 'deploy') {
+      const log = options.errorLog ?? console.error;
+      log(summary());
+      if (progress.current) log(messages(language).deploymentFailure(progress.current));
+    }
     throw error;
   }
 }

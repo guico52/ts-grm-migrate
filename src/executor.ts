@@ -11,6 +11,8 @@ import type { SqlQueryable } from './sql.js';
 export type MigrationCompletion = (connection: SqlQueryable) => Promise<void>;
 
 export interface SqlExecutor extends SqlQueryable {
+  /** Execute both policy assertions under the connection's file-scoped settings. */
+  readonly handlesAssertions?: boolean;
   /**
    * 按序执行语句，失败时抛出带上下文的错误。
    * 支持事务 DDL 的方言整体回滚；MySQL 等隐式提交方言必须明确报告可能部分生效。

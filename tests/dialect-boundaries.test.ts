@@ -51,6 +51,15 @@ for (const dialect of ['postgres', 'mysql', 'mssql', 'oracle'] as const) {
             await expect(
               db.executeStatements(['select pg_sleep(1)'], undefined, { statementTimeout: 20 }),
             ).rejects.toThrow();
+            for (const phase of ['before', 'after']) {
+              await expect(
+                db.executeStatements(['select 1'], undefined, {
+                  transaction: 'off',
+                  statementTimeout: 20,
+                  [phase]: 'select 1 as ok from pg_sleep(1)',
+                }),
+              ).rejects.toThrow(/timeout/);
+            }
             expect((await sql('select shade from probe')).rows[0]?.shade).toBe('red');
           } else if (dialect === 'mysql') {
             await sql(
