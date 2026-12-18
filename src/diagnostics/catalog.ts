@@ -133,6 +133,10 @@ export const diagnostics = {
     'zh-CN': 'Oracle 离线生成需要 schema 或 database.user。',
   },
   flow_rename_1: { en: 'Invalid rename identifier.', 'zh-CN': '重命名标识符无效。' },
+  rename_requires_generate: {
+    en: 'Use generate and deploy for configured renames.',
+    'zh-CN': '配置了重命名映射，请使用 generate 和 deploy。',
+  },
   flow_rename_2: { en: 'Ambiguous rename: {0} → {1}', 'zh-CN': '重命名存在歧义 {0} → {1}。' },
   flow_rename_3: {
     en: 'Rename with expressions requires reviewed SQL.',

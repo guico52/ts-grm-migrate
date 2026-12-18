@@ -76,6 +76,14 @@ it('handles explicit table and column rename mappings and referenced keys', asyn
     { from: 'parent', to: 'people' },
     { table: 'people', from: 'id', to: 'key' },
   ]);
+  expect(
+    (
+      await renameSchema(result.from, to, 'sqlite', [
+        { from: 'parent', to: 'people' },
+        { table: 'people', from: 'id', to: 'key' },
+      ])
+    ).sql,
+  ).toEqual([]);
   await query.executeStatements(result.sql);
   expect(new SchemaDiffer('sqlite').diff(await read(), result.from).changes).toEqual([]);
   expect(db.prepare('select val from people where key=1').get()).toEqual({ val: 'a' });
@@ -123,5 +131,24 @@ it('checks duplicates, NULLs and orphans and keeps checks unknown if inspection 
     },
   });
   expect(offline.some((r) => r.level === 'unknown')).toBe(true);
+  db.close();
+});
+it('ignores name-only index and constraint changes and repeated default removal', async () => {
+  const { db, read } = fixture();
+  const source = {
+    tables: (await read()).tables.map((t) => ({
+      ...t,
+      indexesManaged: true,
+      columns: t.columns.map((c) => ({ ...c, default: '' })),
+    })),
+  };
+  const target = {
+    tables: source.tables.map((t) => ({
+      ...t,
+      constraints: t.constraints.map((c) => ({ ...c, name: 'renamed_constraint' })),
+      indexes: t.indexes.map((i) => ({ ...i, name: 'renamed_index' })),
+    })),
+  };
+  expect(new SchemaDiffer('sqlite').diff(source, target).changes).toEqual([]);
   db.close();
 });

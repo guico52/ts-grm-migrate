@@ -32,6 +32,14 @@ export async function renameSchema(
     const before = table === undefined ? tables : tables.find((t) => t.name === table)?.columns;
     const after =
       table === undefined ? target.tables : target.tables.find((t) => t.name === table)?.columns;
+    // A later generation may start from the already-renamed checkpoint.
+    if (
+      before?.some((c) => c.name === to) &&
+      !before.some((c) => c.name === from) &&
+      after?.some((c) => c.name === to) &&
+      !after.some((c) => c.name === from)
+    )
+      return;
     if (
       !before?.some((c) => c.name === from) ||
       before.some((c) => c.name === to) ||

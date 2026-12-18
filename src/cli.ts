@@ -14,6 +14,7 @@ import { type CliLanguage, type CliMessages, messages } from './cli/messages.js'
 import type { ParsedArgs, RunOptions } from './cli/types.js';
 import type { MigrateConfig } from './config.js';
 import { loadConfig } from './config.js';
+import { diagnostic } from './diagnostics/error.js';
 import type { DestructiveChange, Diff } from './diff/types.js';
 import type { SchemaDrift } from './drift.js';
 import { abnormalDrift } from './drift.js';
@@ -212,6 +213,8 @@ async function execute(
     return 1;
   }
 
+  if ((command === 'dev' || command === 'push') && config.renames?.length)
+    throw diagnostic('rename_requires_generate');
   if (workflowCommands.includes(command))
     return workflow(command, flags, { ...config, language }, cwd, log);
   if (command === 'seed') {

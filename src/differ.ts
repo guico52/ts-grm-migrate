@@ -175,7 +175,7 @@ export class SchemaDiffer implements Differ {
             : undefined
           : to.default !== undefined &&
               (to.default === ''
-                ? from.default !== undefined
+                ? from.default !== undefined && from.default !== ''
                 : !sameDefault(to.default, from.default, to.type, this.dialect))
             ? to.default
             : undefined,
