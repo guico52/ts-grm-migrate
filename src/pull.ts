@@ -56,11 +56,25 @@ export function renderModels(schema: Schema, names: Readonly<Record<string, stri
       b.columns.length === 1 &&
       a.columns[0] !== b.columns[0] &&
       a.referencedTable !== b.referencedTable &&
-      tables.has(a.referencedTable) &&
-      tables.has(b.referencedTable)
+      [a, b].every((f) => {
+        const parent = tables.get(f.referencedTable);
+        return (
+          parent &&
+          pk(parent)?.length === 1 &&
+          f.referencedColumns.length === 1 &&
+          f.referencedColumns[0] === pk(parent)?.[0] &&
+          key.includes(f.columns[0]!) &&
+          !f.deferrable
+        );
+      })
     ) {
       const [left, right] = key[0] === a.columns[0] ? [a, b] : [b, a];
       const prop = identifier(t.name);
+      if (
+        prop === 'constructor' ||
+        fields.get(left.referencedTable)!.some((p) => p.startsWith(`${prop} =`))
+      )
+        throw diagnostic('flow_pull_6', left.referencedTable, prop);
       fields
         .get(left.referencedTable)!
         .push(
@@ -89,6 +103,8 @@ export function renderModels(schema: Schema, names: Readonly<Record<string, stri
           !parent ||
           links.has(parent.name) ||
           ref.columns.length !== 1 ||
+          ref.deferrable ||
+          ref.referencedColumns.length !== 1 ||
           ref.referencedColumns[0] !== pk(parent)?.[0] ||
           key.includes(c.name) ||
           !['NO_ACTION', 'CASCADE', 'SET_NULL'].includes(ref.onDelete)
@@ -128,24 +144,36 @@ export async function pull(
 ) {
   const selection = flags.get('tables');
   const schema = flags.get('schema') ?? config.schema;
-  if (selection === true || schema === true) throw diagnostic('flow_pull_7');
+  const output = flags.get('out');
+  if (
+    output === true ||
+    (output !== undefined && !output.trim()) ||
+    (flags.has('write') && !output)
+  )
+    throw diagnostic('flow_pull_10');
+  if (selection === true || schema === true || schema?.trim() === '')
+    throw diagnostic('flow_pull_7');
   const runtime = await createRuntime({ ...config, schema }, cwd, { readOnly: true });
   try {
-    const refs: string[] = [];
+    const incoming: [string, string][] = [];
     const requested = selection?.split(',').map((x) => x.trim());
     const all = await runtime.introspector.introspect({
+      includeTables: requested ? new Set(requested) : undefined,
       excludeTables: [...(config.excludeTables ?? []), DEFAULT_HISTORY_TABLE],
-      onExcludedReference: (a, b) => refs.push(`${a} → ${b}`),
+      onExcludedReference: (a, b) => incoming.push([a, b]),
     });
     if (requested)
       for (const name of requested)
         if (!all.tables.some((t) => t.name === name)) throw diagnostic('flow_pull_8', name);
     const tables = all.tables.filter((t) => !requested || requested.includes(t.name));
     if (!tables.length) throw diagnostic('flow_pull_9');
+    const selected = new Set(tables.map((t) => t.name));
+    for (const [a, b] of incoming) if (selected.has(b)) log(`REVIEW ${a} → ${b}`);
+    for (const t of tables)
+      for (const fk of refs(t))
+        if (!selected.has(fk.referencedTable)) log(`REVIEW ${t.name} → ${fk.referencedTable}`);
     const { warnings, source } = renderModels({ tables }, config.modelNames);
-    for (const item of [...refs, ...warnings]) log(`REVIEW ${item}`);
-    const output = flags.get('out');
-    if (output === true) throw diagnostic('flow_pull_10');
+    for (const item of warnings) log(`REVIEW ${item}`);
     if (!output) {
       log(source);
       return 0;

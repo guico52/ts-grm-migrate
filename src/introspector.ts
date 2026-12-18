@@ -17,6 +17,8 @@ import { createTableMatcher, type TablePattern } from './table-filter.js';
 export type { SqlQueryable };
 
 export interface IntrospectionOptions {
+  /** Exact physical table names selected before parsing unsupported catalog objects. */
+  readonly includeTables?: ReadonlySet<string>;
   readonly excludeTables?: ReadonlyArray<TablePattern>;
   /** 排除表指向其他表的依赖，用于阻止越界变更。 */
   readonly onExcludedReference?: (table: string, referencedTable: string) => void;
@@ -28,7 +30,8 @@ export function createCatalogTableFilter(
 ): (table: string, referencedTable?: string) => boolean {
   const excluded = createTableMatcher(options.excludeTables);
   return (table, referencedTable) => {
-    if (!excluded(table)) return true;
+    if ((!options.includeTables || options.includeTables.has(table)) && !excluded(table))
+      return true;
     if (referencedTable) options.onExcludedReference?.(table, referencedTable);
     return false;
   };

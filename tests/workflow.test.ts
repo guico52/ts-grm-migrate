@@ -52,6 +52,21 @@ describe('versioned migration workflow', () => {
     }
     await expect(readFile(db)).rejects.toMatchObject({ code: 'ENOENT' });
   });
+  it('selects pull tables before parsing unsupported objects and reports scope crossings', async () => {
+    const app = new Database(db);
+    app.exec(`create table TEAM(ID integer primary key, NAME text not null);
+      create table PERSON(ID integer primary key, TEAM_ID integer references TEAM(ID));
+      create table SPECIAL(ID integer primary key) strict;`);
+    app.close();
+    await expect(cli('pull', '--write')).rejects.toThrow(/--out/);
+    expect(await cli('pull', '--tables', 'TEAM')).toBe(0);
+    expect(logs.join(' ')).toContain('REVIEW PERSON → TEAM');
+    expect(logs.join(' ')).toContain('export const Team');
+    await expect(cli('pull', '--tables', 'PERSON')).rejects.toThrow(/out-of-scope/);
+    await expect(cli('pull', '--tables', 'SPECIAL')).rejects.toThrow();
+    expect(await cli('pull', '--tables', 'PERSON,TEAM')).toBe(0);
+    expect(logs.join(' ')).toContain('prop.m2o(Team)');
+  });
   it('prevents SQLite replay from opening external files', async () => {
     await mkdir(dir);
     for (const sql of [`ATTACH DATABASE '${db}' AS app;`, `vacuum /* export */ into '${db}';`]) {
