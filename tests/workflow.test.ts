@@ -39,6 +39,62 @@ describe('versioned migration workflow', () => {
       errorLog: (m) => logs.push(m),
     });
   const verify = () => cli('verify', '--target', 'memory');
+  it('reports machine-readable workflows without SQL, model source or connection details', async () => {
+    const json = async (...args: string[]) => {
+      logs.length = 0;
+      const code = await cli(...args, '--json');
+      expect(logs).toHaveLength(1);
+      expect(logs[0]).not.toContain(db);
+      expect(logs[0]).not.toMatch(/CREATE TABLE|private-value|export const|INSERT INTO/);
+      const data = JSON.parse(logs[0]!);
+      expect(data).toMatchObject({ command: args[0], exitCode: code, ok: code === 0 });
+      return data;
+    };
+    expect(await json('plan', '--offline')).toMatchObject({ ok: true, risks: [] });
+    const { migrationId } = await json('generate', '--draft');
+    expect(migrationId).toBeTruthy();
+    await appendFile(
+      path.join(dir, '.drafts', migrationId, 'migration.sql'),
+      "INSERT INTO AUTHOR(ID,NAME) VALUES(1,'private-value');",
+    );
+    expect(await json('finalize', '--id', migrationId, '--target', 'memory')).toMatchObject({
+      ok: true,
+      migrationId,
+      replayed: 1,
+    });
+    expect(await json('history')).toMatchObject({ history: [{ id: migrationId, snapshot: true }] });
+    expect(await json('lint')).toMatchObject({ reason: 'review_required' });
+    new Database(db).close();
+    const plan = path.join(root, 'plan.json');
+    const result = await json('plan', '--pending', '--out', plan);
+    expect(result).toMatchObject({
+      reason: 'review_required',
+      reviews: [{ id: migrationId, requiresReview: true }],
+    });
+    expect(await json('verify', '--target', 'memory', '--plan', plan)).toMatchObject({
+      ok: true,
+      digest: result.digest,
+      verified: true,
+    });
+    expect(
+      await json(
+        'deploy',
+        '--require-plan',
+        `${plan}.verified.json`,
+        '--accept-risk',
+        result.digest,
+      ),
+    ).toMatchObject({ ok: true });
+    expect(await json('diff')).toMatchObject({ differences: 0, appliedHead: migrationId });
+    expect(await json('pull', '--tables', 'AUTHOR')).toMatchObject({
+      tables: ['AUTHOR'],
+      written: false,
+    });
+    expect(await json('generate', '--interactive')).toMatchObject({ reason: 'invalid_options' });
+    expect(await json('push', '--dry-run')).toMatchObject({ statementCount: 0, dryRun: true });
+    expect(await json('dev')).toMatchObject({ applied: false });
+    expect(await json('create', '-n', 'manual')).toMatchObject({ ok: true });
+  });
   it('replays edits before sealing a new migration and never rewrites history', async () => {
     await cli('generate', '--draft', '-n', 'init');
     const id = logs.at(-1)!;

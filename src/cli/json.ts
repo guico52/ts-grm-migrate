@@ -3,29 +3,39 @@ import type { SchemaDrift } from '../drift.js';
 import type { DeployResult, MigrationStatus } from '../migrator.js';
 import type { ParsedArgs } from './types.js';
 
+export type Summary = { summary: Record<string, unknown>; reason?: string };
 export type Report = (
-  result: MigrationStatus | DeployResult | { drift: readonly SchemaDrift[] },
+  result: Summary | MigrationStatus | DeployResult | { drift: readonly SchemaDrift[] },
 ) => void;
 
 // Only expose structured fields. Driver errors, connection details, SQL and
 // drift descriptions can contain credentials or application data.
 export async function runJson(
   args: ParsedArgs,
+  commands: readonly string[],
   execute: (report: Report) => Promise<number>,
   log: (message: string) => void,
   progress: { applied: string[]; current?: string },
 ): Promise<number> {
   const { command, flags } = args;
-  const valid =
-    command !== undefined && ['check', 'validate', 'deploy', 'status'].includes(command);
+  const valid = command !== undefined && commands.includes(command);
   const output: Record<string, unknown> = { command: valid ? command : null };
   const start = Date.now();
   let code = 1;
   let reason = 'invalid_options';
-  if (valid && flags.get('json') === true && !flags.has('detail')) {
+  if (
+    valid &&
+    flags.get('json') === true &&
+    !flags.has('detail') &&
+    !flags.has('interactive') &&
+    !flags.has('markdown')
+  ) {
     try {
       code = await execute((result) => {
-        if ('pending' in result) {
+        if ('summary' in result) {
+          Object.assign(output, result.summary);
+          reason = result.reason ?? 'execution_error';
+        } else if ('pending' in result) {
           output.applied = result.applied;
           output.pending = result.pending;
           reason = 'pending';

@@ -27,6 +27,18 @@ import { deploymentGuard, workflow, workflowCommands } from './workflow.js';
 
 export type { ParsedArgs, RunOptions } from './cli/types.js';
 
+const commands = [
+  'dev',
+  'deploy',
+  'push',
+  'status',
+  'validate',
+  'resolve',
+  'check',
+  'seed',
+  'baseline',
+  ...workflowCommands,
+];
 const BOOLEAN_FLAGS = new Set([
   'init-snapshot',
   'preview',
@@ -124,6 +136,7 @@ export async function run(
     const silent = () => {};
     return runJson(
       args,
+      commands,
       (report) =>
         execute(args, cwd, { ...options, log: silent, errorLog: silent }, report, progress),
       options.log ?? console.log,
@@ -189,20 +202,7 @@ async function execute(
     log(m.usage);
     return 0;
   }
-  if (
-    ![
-      'dev',
-      'deploy',
-      'push',
-      'status',
-      'validate',
-      'resolve',
-      'check',
-      'seed',
-      'baseline',
-      ...workflowCommands,
-    ].includes(command)
-  ) {
+  if (!commands.includes(command)) {
     errorLog(m.unknownCommand(command));
     log(m.usage);
     return 1;
@@ -254,10 +254,10 @@ async function execute(
   }
 
   const allowed: Record<string, string[]> = {
-    deploy: ['strict', 'json', 'require-plan', 'accept-risk'],
-    validate: ['json'],
-    status: ['strict', 'json'],
-    check: ['json'],
+    deploy: ['strict', 'require-plan', 'accept-risk'],
+    validate: [],
+    status: ['strict'],
+    check: [],
     dev: ['name', 'force', 'create-only'],
     push: ['force', 'dry-run'],
     baseline: ['name'],
@@ -265,7 +265,8 @@ async function execute(
   };
   for (const [flag, value] of flags) {
     if (
-      (allowed[command] && !['config', 'lang', 'detail', ...allowed[command]].includes(flag)) ||
+      (allowed[command] &&
+        !['config', 'lang', 'detail', 'json', ...allowed[command]].includes(flag)) ||
       (flag === 'name' && (value === true || !value.trim()))
     ) {
       errorLog(m.badArguments);
@@ -275,10 +276,10 @@ async function execute(
   if ((command === 'dev' || command === 'push') && config.renames?.length)
     throw diagnostic('rename_requires_generate');
   if (workflowCommands.includes(command))
-    return workflow(command, flags, { ...config, language }, cwd, log);
+    return workflow(command, flags, { ...config, language }, cwd, log, report);
   if (command === 'seed') {
     for (const flag of flags.keys()) {
-      if (!['config', 'lang', 'detail'].includes(flag)) {
+      if (!['config', 'lang', 'detail', 'json'].includes(flag)) {
         errorLog(m.seedOption(flag));
         return 1;
       }
@@ -289,7 +290,8 @@ async function execute(
     }
     if (detail) log(m.config(configFile));
     log(m.seedStarted);
-    const code = await runSeed(config.seed, cwd, passthrough);
+    const code = await runSeed(config.seed, cwd, passthrough, !!report);
+    report?.({ summary: { seedExitCode: code } });
     if (code === 0) log(m.seedCompleted);
     else errorLog(m.seedFailed(code));
     return code;
@@ -304,7 +306,9 @@ async function execute(
   )
     throw diagnostic('plan_path');
   const runtime = await createRuntime(config, cwd, {
-    confirm: options.confirm ?? makeConfirm(flags.has('force'), errorLog, m),
+    confirm:
+      options.confirm ??
+      (report ? async () => flags.has('force') : makeConfirm(flags.has('force'), errorLog, m)),
     driftLanguage: language,
     readOnly:
       command === 'check' || command === 'status' || command === 'validate' || flags.has('dry-run'),
@@ -331,6 +335,7 @@ async function execute(
         const result = await runtime.migrator.baseline({
           name: typeof name === 'string' ? name : undefined,
         });
+        report?.({ summary: { migrationId: result.migrationId } });
         log(m.baselineCreated(result.migrationId));
         return 0;
       }
@@ -344,6 +349,7 @@ async function execute(
           m,
           detail,
           flags.has('create-only'),
+          report,
         );
       case 'check': {
         const drift = await runtime.migrator.checkDrift();
@@ -368,7 +374,16 @@ async function execute(
             : undefined,
         );
       case 'push':
-        return await runPush(runtime, dbLabel, log, errorLog, m, detail, flags.has('dry-run'));
+        return await runPush(
+          runtime,
+          dbLabel,
+          log,
+          errorLog,
+          m,
+          detail,
+          flags.has('dry-run'),
+          report,
+        );
       case 'validate': {
         const result = await runtime.migrator.validate();
         report?.(result);
@@ -378,13 +393,14 @@ async function execute(
       case 'status':
         return await runStatus(runtime, log, m, strict, report);
       case 'resolve':
-        return await runResolve(runtime, flags, log, errorLog, m);
+        return await runResolve(runtime, flags, log, errorLog, m, report);
       default:
         return 1;
     }
   } catch (e) {
     if (e instanceof MigrationAbortedError) {
       // 取消意味着请求的操作没有完成。
+      report?.({ summary: {}, reason: 'cancelled' });
       log(m.cancelled);
       return 1;
     }
@@ -429,10 +445,18 @@ async function runDev(
   m: CliMessages,
   detail: boolean,
   createOnly: boolean,
+  report?: Report,
 ): Promise<number> {
   // name 可选：不给就用纯时间戳命名（由 migrator 层的 generateMigrationId 负责）
   const migrationName = typeof name === 'string' ? name.trim() : '';
   const result = await runtime.migrator.dev({ name: migrationName, createOnly });
+  report?.({
+    summary: {
+      migrationId: result.migrationId ?? null,
+      applied: result.applied,
+      drift: result.drift.map(({ table }) => ({ table })),
+    },
+  });
   if (result.migrationId != null && createOnly) {
     log(m.devCreated(result.migrationId));
     return 0;
@@ -482,8 +506,17 @@ async function runPush(
   m: CliMessages,
   detail: boolean,
   dryRun: boolean,
+  report?: Report,
 ): Promise<number> {
   const result = await runtime.migrator.push({ dryRun });
+  report?.({
+    summary: {
+      dryRun,
+      statementCount: result.statements.length,
+      drift: result.drift.map(({ table }) => ({ table })),
+    },
+    reason: 'drift',
+  });
   if (dryRun) {
     for (const sql of result.statements) log(sql);
     if (!result.statements.length) log(m.pushNoop(dbLabel));
@@ -589,6 +622,7 @@ async function runResolve(
   log: (message: string) => void,
   errorLog: (message: string) => void,
   m: CliMessages,
+  report?: Report,
 ): Promise<number> {
   const applied = flags.get('applied');
   const rolledBack = flags.get('rolled-back');
@@ -599,11 +633,13 @@ async function runResolve(
   }
   if (typeof applied === 'string') {
     await runtime.migrator.resolve({ migration: applied, action: 'applied' });
+    report?.({ summary: { migrationId: applied, action: 'applied' } });
     log(m.resolvedApplied(applied));
     return 0;
   }
   if (typeof rolledBack === 'string') {
     await runtime.migrator.resolve({ migration: rolledBack, action: 'rolled-back' });
+    report?.({ summary: { migrationId: rolledBack, action: 'rolled-back' } });
     log(m.resolvedRolledBack(rolledBack));
     return 0;
   }

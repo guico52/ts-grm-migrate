@@ -141,6 +141,7 @@ export async function pull(
   cwd: string,
   flags: ReadonlyMap<string, string | true>,
   log: (s: string) => void,
+  report?: import('./cli/json.js').Report,
 ) {
   const selection = flags.get('tables');
   const schema = flags.get('schema') ?? config.schema;
@@ -168,11 +169,20 @@ export async function pull(
     const tables = all.tables.filter((t) => !requested || requested.includes(t.name));
     if (!tables.length) throw diagnostic('flow_pull_9');
     const selected = new Set(tables.map((t) => t.name));
-    for (const [a, b] of incoming) if (selected.has(b)) log(`REVIEW ${a} → ${b}`);
+    const crossings = incoming.filter(([, b]) => selected.has(b));
     for (const t of tables)
       for (const fk of refs(t))
-        if (!selected.has(fk.referencedTable)) log(`REVIEW ${t.name} → ${fk.referencedTable}`);
+        if (!selected.has(fk.referencedTable)) crossings.push([t.name, fk.referencedTable]);
+    for (const [a, b] of crossings) log(`REVIEW ${a} → ${b}`);
     const { warnings, source } = renderModels({ tables }, config.modelNames);
+    report?.({
+      summary: {
+        tables: [...selected],
+        warnings: warnings.length + crossings.length,
+        checksum: checksumOf(source),
+        written: false,
+      },
+    });
     for (const item of warnings) log(`REVIEW ${item}`);
     if (!output) {
       log(source);
@@ -219,6 +229,7 @@ export async function pull(
         if ((await readFile(dest, 'utf8')) !== old) throw diagnostic('flow_pull_12');
         await import('node:fs/promises').then((fs) => fs.rename(file, dest));
       }
+      report?.({ summary: { written: true } });
     } finally {
       await rm(tmp, { recursive: true, force: true });
     }

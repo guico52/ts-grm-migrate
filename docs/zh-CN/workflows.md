@@ -101,3 +101,7 @@ tgm deploy --require-plan review.json.verified.json
 ### 部署前编辑
 
 运行 `tgm generate --draft -n init`，编辑 `<migrationsDir>/.drafts/<id>/migration.sql`。审查 SQL 后执行 `tgm finalize --id <id> --target memory`，服务端使用 docker 或 podman。部署不会读取草稿。定稿会在隔离库重放完整前缀和编辑后的 SQL，对比模型后原子写入新的迁移与快照。草稿保留供核对。父历史变化后需要重新生成草稿。不要改写已定稿或共享的迁移。部署前再用 `plan --pending` 核对最终 SQL。
+
+### 机器可读输出
+
+所有操作命令支持 `--json`。配置和模型导入时应保持静默。此模式不能与 `--detail`、`--interactive` 或 `--markdown` 同用。CLI 输出一份摘要，省略 SQL、生成源码和驱动原始错误。Seed 子进程关闭标准输入输出及错误流，保留退出码。破坏性操作不会交互确认。除通用字段外，lint 和待执行计划返回 `reviews`，模型计划返回 `risks`，历史返回 `history`，验证返回 `replayed`，差异返回 `differences`，新文件返回 `migrationId`，反向建模返回 `tables`。新增失败原因有 `review_required`、`risk` 和 `cancelled`。清单摘要只标识复核内容，不能代替人工批准。

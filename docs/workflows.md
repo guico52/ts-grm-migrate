@@ -101,3 +101,7 @@ Use a readable database, even for an empty starting state. Initialize missing le
 ### Editing before deployment
 
 Run `tgm generate --draft -n init`, edit `<migrationsDir>/.drafts/<id>/migration.sql`, then run `tgm finalize --id <id> --target memory` (docker or podman for servers). Only finalize after reviewing the SQL. Drafts stay outside deployable history. Finalize replays the full prefix and edited draft in isolation, compares the model and publishes a new migration and snapshot. The draft remains available for inspection. A changed prefix requires a new draft. Never edit a sealed or shared migration. Review the finalized SQL with `plan --pending` before deployment.
+
+### Machine-readable workflows
+
+All operational commands support `--json`. Keep configuration and model imports silent. Avoid `--detail`, `--interactive` and `--markdown` in this mode. The CLI emits one summary and omits SQL, generated source and raw driver errors. Seed child streams are disabled and its exit code is preserved. Destructive confirmations are noninteractive. In addition to the common fields, inspect `reviews` for lint and pending plans, `risks` for model plans, `history` for migration history, `replayed` for verification, `differences` for diff, `migrationId` for new files and `tables` for pull. Additional failure reasons include `review_required`, `risk` and `cancelled`. A plan digest identifies the reviewed content and does not grant approval.

@@ -11,6 +11,7 @@ export async function runSeed(
   seed: SeedConfig,
   cwd: string,
   args: ReadonlyArray<string> = [],
+  silent = false,
 ): Promise<number> {
   validateSeedConfig(seed);
   const root = path.resolve(cwd);
@@ -29,7 +30,7 @@ export async function runSeed(
     const child = spawn(seed.command, [...(seed.args ?? []), ...args], {
       cwd: root,
       env,
-      stdio: 'inherit',
+      stdio: silent ? 'ignore' : 'inherit',
       shell: false,
       // POSIX 进程组让中断信号也能到达包装脚本及其子进程。
       detached: grouped,

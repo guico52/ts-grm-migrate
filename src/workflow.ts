@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { bindConstraintNames, checkpoint, publishCheckpoint } from './checkpoints.js';
+import type { Report } from './cli/json.js';
 import type { MigrateConfig } from './config.js';
 import { diagnostic } from './diagnostics/error.js';
 import { SchemaDiffer } from './differ.js';
@@ -65,6 +66,7 @@ export async function workflow(
   config: MigrateConfig,
   cwd: string,
   log: (s: string) => void,
+  report?: Report,
 ) {
   const dir = path.resolve(cwd, config.migrationsDir ?? DEFAULT_MIGRATIONS_DIR);
   const dialect = config.dialect ?? 'postgres';
@@ -87,11 +89,11 @@ export async function workflow(
     diff: [],
   };
   for (const key of flags.keys())
-    if (!['config', 'lang', 'detail', ...allowed[command]!].includes(key))
+    if (!['config', 'lang', 'detail', 'json', ...allowed[command]!].includes(key))
       throw diagnostic('flow_workflow_3', key, command);
   const lock = await acquireProcessLock(path.resolve(cwd, config.lockPath ?? DEFAULT_LOCK_PATH));
   try {
-    if (command === 'pull') return await pull(config, cwd, flags, log);
+    if (command === 'pull') return await pull(config, cwd, flags, log, report);
     if (
       (command === 'plan' && flags.has('out') && !flags.has('pending')) ||
       (flags.has('plan') && flags.has('init-snapshot'))
@@ -143,10 +145,16 @@ export async function workflow(
           flag: 'wx',
         });
       }
+      report?.({ summary: { migrationId: id } });
       log(id);
       return 0;
     }
     if (command === 'history') {
+      report?.({
+        summary: {
+          history: files.map(({ id, checksum }) => ({ id, checksum, snapshot: points.has(id) })),
+        },
+      });
       let previous: Schema | undefined = empty;
       if (flags.has('markdown'))
         log('| Migration | SHA-256 | Snapshot | Changes |\n|---|---|---|---|');
@@ -183,6 +191,7 @@ export async function workflow(
       }
       const selected = files.slice(start);
       const reviews = selected.map((file) => reviewFile(file, dialect));
+      report?.({ summary: { reviews }, reason: 'review_required' });
       log(command === 'lint' ? 'SQL lint' : 'Pending SQL');
       for (const [i, review] of reviews.entries()) {
         log(
@@ -201,6 +210,7 @@ export async function workflow(
           managed(await offlineTools(config, cwd).targetSchema(), config),
         );
         await writeManifest(manifestPath(cwd, flags.get('out')), plan, false);
+        report?.({ summary: { digest: plan.digest }, reason: 'review_required' });
         log(plan.digest);
       }
       return reviews.some((r) => r.requiresReview) ? 1 : 0;
@@ -233,6 +243,13 @@ export async function workflow(
           throw diagnostic('flow_workflow_7');
         const risks = planRisks(diff, dialect, config.schema, applied);
         if (runtime) await inspectRisks(risks, runtime.executor);
+        report?.({
+          summary: {
+            risks: risks.map(({ table, count, level }) => ({ table, count, level })),
+            changes: diff.changes.map((c) => c.kind),
+          },
+          reason: 'risk',
+        });
         for (const r of risks)
           log(`${r.level.toUpperCase()} ${r.table} ${r.message} ${r.count ?? ''}`);
         log(toSqlFile([...renames, ...tools.ddl.statements(diff, { from, to })]));
@@ -267,11 +284,13 @@ export async function workflow(
       if (diff.changes.some((c) => c.kind === 'DROP_TABLE') && !config.allowDropTables)
         throw diagnostic('flow_workflow_10');
       if (!diff.changes.length && !renames.length) {
+        report?.({ summary: { changed: false } });
         log('No model changes.');
         return 0;
       }
       const sql = toSqlFile([...renames, ...ddl.statements(diff, { from, to })]);
       if (!sql.trim()) throw diagnostic('flow_workflow_11');
+      report?.({ summary: { changed: true, checksum: checksumOf(sql) } });
       if (flags.has('preview')) {
         log(sql);
         return 0;
@@ -279,6 +298,7 @@ export async function workflow(
       const name = flags.get('name');
       const id = nextMigrationId(files, typeof name === 'string' ? name : '');
       if (head && id <= head.id) throw diagnostic('flow_workflow_12', head.id);
+      report?.({ summary: { migrationId: id, draft: flags.has('draft') } });
       if (flags.has('draft')) {
         await saveDraft(dir, id, draftBase(config, files, points, id), sql);
         log(id);
@@ -304,6 +324,7 @@ export async function workflow(
           await actual(runtime, config),
           managed(expected, config),
         );
+        report?.({ summary: { appliedHead: id ?? null, differences: count }, reason: 'drift' });
         log(`${id ?? 'root'}: ${count} differences`);
         return count ? 1 : 0;
       } finally {
@@ -348,6 +369,14 @@ export async function workflow(
               ? compare('replay → snapshot', current, managed(last, config)) +
                 compare('snapshot → model', managed(last, config), model)
               : compare('replay → model', current, model);
+          report?.({
+            summary: {
+              replayed: result.applied.length,
+              differences: count,
+              drift: result.drift.map(({ table }) => ({ table })),
+            },
+            reason: 'drift',
+          });
           if (count || result.drift.length) return 1;
           if (draft) {
             const fresh = await store.loadHistory();
@@ -358,6 +387,7 @@ export async function workflow(
               checkpoint(replayFiles, dialect, bindConstraintNames(current, model, dialect)),
               draft.sql,
             );
+            report?.({ summary: { migrationId: draft.id, checksum: draft.checksum } });
             log(draft.id);
             return 0;
           }
@@ -370,6 +400,7 @@ export async function workflow(
           } else if (!last && points.size) throw diagnostic('flow_workflow_14');
           if (input && plan) {
             await writeManifest(`${input}.verified.json`, plan, true);
+            report?.({ summary: { digest: plan.digest, verified: true } });
             log(plan.digest);
           }
           log(`Verified ${result.applied.length} migrations.`);

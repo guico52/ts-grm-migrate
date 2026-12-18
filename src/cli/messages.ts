@@ -35,7 +35,7 @@ Options:
   --config <path>              Configuration file path
   --create-only                Generate SQL without applying it (dev)
   --dry-run                    Preview SQL without changes (push)
-  --json                       JSON output for status, validate, check or deploy (without --detail)
+  --json                       JSON summary (without --detail, --interactive or --markdown)
   --strict                     Fail on pending files (status) or drift (deploy)
   --force                      Skip destructive-change confirmation
   --detail                     Show steps, SQL and lock information
@@ -170,7 +170,7 @@ const zhCN = {
   --config <path>              配置文件路径
   --create-only                仅生成 SQL，不应用迁移（dev）
   --dry-run                    预览 SQL，不修改数据库（push）
-  --json                       结构化输出（status、validate、check、deploy，不能与 --detail 同用）
+  --json                       结构化摘要（不能与 --detail、--interactive、--markdown 同用）
   --strict                     待应用文件（status）或结构差异（deploy）导致失败
   --force                      跳过破坏性变更确认
   --detail                     显示执行步骤、SQL 和锁信息
