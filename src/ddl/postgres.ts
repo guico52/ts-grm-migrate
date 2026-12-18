@@ -112,7 +112,13 @@ export class PostgresDdlGenerator implements DdlGenerator {
         drops.push(`drop table ${q(change.table)}`);
       } else {
         for (const col of change.columns) {
-          body.push(...this._columnChange(q(change.table), col));
+          const using =
+            col.kind === 'ALTER_COLUMN'
+              ? context?.to.tables
+                  .find((t) => t.name === change.table)
+                  ?.columns.find((c) => c.name === col.column)?.using
+              : undefined;
+          body.push(...this._columnChange(q(change.table), col, using));
           if (col.kind === 'ADD_COLUMN' && col.column.comment)
             comment(change.table, col.column.name, col.column.comment);
           if (col.kind === 'ALTER_COLUMN' && col.comment !== undefined)
@@ -156,7 +162,7 @@ export class PostgresDdlGenerator implements DdlGenerator {
     });
   }
 
-  private _columnChange(table: string, col: ColumnChange): ReadonlyArray<string> {
+  private _columnChange(table: string, col: ColumnChange, using?: string): ReadonlyArray<string> {
     switch (col.kind) {
       case 'ADD_COLUMN':
         return [`alter table ${table} add column ${columnSql(col.column, 'postgres')}`];
@@ -172,8 +178,9 @@ export class PostgresDdlGenerator implements DdlGenerator {
           throw diagnostic('ddl_postgres_1', col.column);
         }
         if (col.type != null) {
-          // 类型转换：PG 对 text→int 等需要 USING；diff 只记录「类型变了」，USING 暂由迁移 SQL 手写补充
-          sql.push(`alter table ${table} alter column ${column} type ${col.type}`);
+          sql.push(
+            `alter table ${table} alter column ${column} type ${col.type}${using ? ` using ${using}` : ''}`,
+          );
         }
         if (col.nullable != null) {
           sql.push(
@@ -220,7 +227,7 @@ export class PostgresDdlGenerator implements DdlGenerator {
     switch (idx.kind) {
       case 'ADD_INDEX':
         return [
-          `create ${idx.index.unique ? 'unique ' : ''}index ${q(idx.index.name)} on ${table} (${idx.index.columns.map(q).join(', ')})${idx.index.predicate ? ` where ${idx.index.predicate}` : ''}`,
+          `create ${idx.index.unique ? 'unique ' : ''}index ${q(idx.index.name)} on ${table} (${idx.index.expression ? `(${idx.index.expression})` : idx.index.columns.map(q).join(', ')})${idx.index.predicate ? ` where ${idx.index.predicate}` : ''}`,
         ];
       case 'DROP_INDEX':
         return [`drop index ${q(idx.index.name)}`];

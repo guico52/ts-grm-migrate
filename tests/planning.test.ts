@@ -286,3 +286,38 @@ it('leaves unavailable row estimates and unsupported locks unknown', async () =>
     await assessImpact(diff, 'postgres', { query: async () => ({ rows: [{ estimate: -1 }] }) }),
   ).toMatchObject([{ estimatedRows: null, rewrite: 'drop' }]);
 });
+it('renders explicit PostgreSQL enum casts and preserves MySQL enum case', async () => {
+  const { db, read } = fixture();
+  const from = await read();
+  const { PostgresDdlGenerator, MysqlDdlGenerator, fromSnapshot, toSnapshot } = await import(
+    '../src/ddl-entry'
+  );
+  const to = applyMetadata(from, {
+    dialect: 'postgres',
+    database: {},
+    models: [],
+    metadata: {
+      parent: {
+        native: { val: { enum: 'colour', using: 'val::colour' } },
+        expressions: { val_length: 'length(val::text)' },
+      },
+    },
+  });
+  const diff = new SchemaDiffer('postgres').diff(from, to);
+  expect(new PostgresDdlGenerator().statements(diff, { from, to }).join(' ')).toContain(
+    'type colour using val::colour',
+  );
+  expect(
+    fromSnapshot(toSnapshot(to)).tables.find((t) => t.name === 'parent')?.indexes[0]?.expression,
+  ).toBe('length(val::text)');
+  const mysql = applyMetadata(from, {
+    dialect: 'mysql',
+    database: {},
+    models: [],
+    metadata: { parent: { native: { val: { enum: ['Small', 'Large'] } } } },
+  });
+  expect(new MysqlDdlGenerator().createStatements(mysql).join(' ')).toContain(
+    "enum('Small','Large')",
+  );
+  db.close();
+});

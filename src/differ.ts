@@ -133,6 +133,14 @@ export class SchemaDiffer implements Differ {
         changes.push({ kind: 'ADD_COLUMN', column: toCol });
         continue;
       }
+      if (
+        fromCol.generated !== toCol.generated &&
+        (!fromCol.generated ||
+          !toCol.generated ||
+          checkKey(fromCol.generated, this.dialect, new Map()) !==
+            checkKey(toCol.generated, this.dialect, new Map()))
+      )
+        throw diagnostic('native_unsupported', toCol.name);
       const alter = this._alterColumn(fromCol, toCol);
       if (alter != null) {
         changes.push(alter);
@@ -316,6 +324,7 @@ function indexKey(index: Index, dialect: DialectName, types: ReadonlyMap<string,
   return JSON.stringify([
     index.unique,
     index.columns,
+    index.expression ? checkKey(index.expression, dialect, types) : undefined,
     index.predicate === undefined ? undefined : checkKey(index.predicate, dialect, types),
   ]);
 }

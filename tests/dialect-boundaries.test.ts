@@ -128,6 +128,23 @@ for (const dialect of ['postgres', 'mysql', 'mssql', 'oracle'] as const) {
           ).toEqual([]);
           await sql('drop table pair_renamed');
           await sql('drop table pair_parent');
+          if (dialect === 'postgres' || dialect === 'mysql') {
+            await sql(
+              'create table native_probe(n int, doubled int generated always as (n*2) stored)',
+            );
+            await sql('create index expr_idx on native_probe ((abs(n)))');
+            const native = await introspector.introspect();
+            expect(native.tables[0]?.indexes[0]?.expression).toBeTruthy();
+            await sql('drop table native_probe');
+            await db.executeStatements(ddl.createStatements(native));
+            expect(
+              new SchemaDiffer(dialect).diff(await introspector.introspect(), native).changes,
+            ).toEqual([]);
+            await sql('create view guarded as select n from native_probe');
+            await expect(tables()).rejects.toThrow();
+            await sql('drop view guarded');
+            await sql('drop table native_probe');
+          }
           if (dialect === 'postgres') {
             await sql("create type colour as enum ('red','blue')");
             await sql('create table probe (id integer primary key, shade text)');
@@ -185,7 +202,7 @@ for (const dialect of ['postgres', 'mysql', 'mssql', 'oracle'] as const) {
             await sql(
               'alter table probe add column doubled int generated always as (id * 2) stored',
             );
-            await expect(tables()).rejects.toThrow();
+            expect((await tables())[0]?.columns.at(-1)?.generated).toContain('2');
           } else if (dialect === 'mssql') {
             await sql(
               'create table dbo.probe(id int identity primary key, n int constraint df_probe default 1)',

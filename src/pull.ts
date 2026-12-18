@@ -15,6 +15,7 @@ function identifier(input: string, upper = false) {
   return upper ? value[0]!.toUpperCase() + value.slice(1) : value;
 }
 function scalar(c: Column) {
+  if (c.generated) throw diagnostic('native_unsupported', c.name);
   const t = c.type.toLowerCase();
   if (/^(integer|int|int4|number\(10\))$/.test(t)) return 'i32()';
   if (/^(bigint|int8|number\(19\))$/.test(t)) return 'i64()';

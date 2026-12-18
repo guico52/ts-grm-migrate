@@ -47,6 +47,8 @@ export interface Table {
  * precision / scale 一并去掉：该信息已编码进方言类型字符串（如 "numeric(10,2)"）。
  */
 export interface Column {
+  readonly generated?: string;
+  readonly using?: string;
   readonly name: string;
   /** 方言原生类型，如 "bigint" / "text" / "varchar(50)" / "numeric(10,2)" */
   readonly type: string;
@@ -135,6 +137,7 @@ export interface CheckConstraint {
 }
 
 export interface Index {
+  readonly expression?: string;
   /** 无法安全表示或重新生成的 catalog 特性。 */
   readonly unsupported?: string;
   /** 数据库必需的支撑索引，不是独立管理的模型索引。 */

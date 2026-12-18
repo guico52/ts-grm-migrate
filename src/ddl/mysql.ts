@@ -133,7 +133,7 @@ export class MysqlDdlGenerator implements DdlGenerator {
         if (idx.kind === 'DROP_INDEX') dropKeys.push(`drop index ${q(idx.index.name)} on ${table}`);
         else
           addKeys.push(
-            `create ${indexSql(idx.index)} on ${table} (${idx.index.columns.map(q).join(', ')})`,
+            `create ${indexSql(idx.index)} on ${table} (${idx.index.expression ? `(${idx.index.expression})` : idx.index.columns.map(q).join(', ')})`,
           );
       }
       for (const col of change.columns) {
@@ -179,6 +179,7 @@ function columnSql(column: Column): string {
   );
   if (characterType && column.mysql?.charset) sql += ` character set ${q(column.mysql.charset)}`;
   if (characterType && column.mysql?.collation) sql += ` collate ${q(column.mysql.collation)}`;
+  if (column.generated) sql += ` generated always as (${column.generated}) stored`;
   sql += column.nullable ? ' null' : ' not null';
   if (column.default !== undefined && column.default !== '') sql += ` default ${column.default}`;
   if (column.mysql?.onUpdate) sql += ` on update ${column.mysql.onUpdate}`;
@@ -214,6 +215,8 @@ function createTable(table: Table): string {
     if (c.kind !== 'FOREIGN_KEY') parts.push(constraintSql(table.name, c, i + 1));
   });
   for (const index of table.indexes)
-    parts.push(`${indexSql(index)} (${index.columns.map(q).join(', ')})`);
+    parts.push(
+      `${indexSql(index)} (${index.expression ? `(${index.expression})` : index.columns.map(q).join(', ')})`,
+    );
   return `create table ${q(table.name)} (\n  ${parts.join(',\n  ')}\n) engine=InnoDB`;
 }

@@ -3,6 +3,10 @@ import { diagnostic } from '../diagnostics/error.js';
 import type { Schema } from './model.js';
 
 export interface ModelMetadata {
+  native?: Readonly<
+    Record<string, { generated?: string; using?: string; enum?: string | readonly string[] }>
+  >;
+  expressions?: Readonly<Record<string, string>>;
   indexes?: readonly {
     name: string;
     columns: readonly string[];
@@ -24,6 +28,32 @@ export function applyMetadata(model: Schema, config: MigrateConfig): Schema {
       const m = metadata[t.name]!;
       const columns = new Set(t.columns.map((c) => c.name));
       const indexNames = new Set<string>();
+      const dialect = config.dialect ?? 'postgres';
+      const fragment = (s: string) => typeof s === 'string' && s.trim() && !/;|--|\/\*/.test(s);
+      for (const [name, spec] of Object.entries(m.native ?? {})) {
+        const col = t.columns.find((c) => c.name === name);
+        if (
+          !col ||
+          !['postgres', 'mysql'].includes(dialect) ||
+          (spec.generated !== undefined &&
+            (!fragment(spec.generated) || col.autoIncrement || col.default !== undefined)) ||
+          (spec.using !== undefined && (dialect !== 'postgres' || !fragment(spec.using))) ||
+          (spec.enum !== undefined &&
+            (dialect === 'postgres'
+              ? typeof spec.enum !== 'string' || !/^[a-z_][a-z0-9_]*$/.test(spec.enum)
+              : !Array.isArray(spec.enum) ||
+                !spec.enum.length ||
+                spec.enum.some((v) => typeof v !== 'string') ||
+                new Set(spec.enum).size !== spec.enum.length))
+        )
+          throw diagnostic('native_unsupported', name);
+      }
+      const expressions = Object.entries(m.expressions ?? {}).map(([name, expression]) => {
+        if (!name.trim() || !fragment(expression) || !['mysql', 'postgres'].includes(dialect))
+          throw diagnostic('native_unsupported', name);
+        indexNames.add(name);
+        return { name, expression, columns: [], unique: false, predicate: undefined };
+      });
       for (const index of m.indexes ?? []) {
         if (
           typeof index.name !== 'string' ||
@@ -72,18 +102,33 @@ export function applyMetadata(model: Schema, config: MigrateConfig): Schema {
       return {
         ...t,
         constraints,
-        columns: t.columns.map((c) =>
-          m.comments && Object.hasOwn(m.comments, c.name)
-            ? { ...c, comment: m.comments[c.name] }
-            : c,
-        ),
-        indexes: indexes.map((i) => ({
-          name: i.name,
-          columns: i.columns,
-          unique: i.unique ?? false,
-          predicate: i.predicate,
-        })),
-        indexesManaged: !!m.indexes,
+        columns: t.columns.map((c) => {
+          const spec = m.native?.[c.name];
+          const type = !spec?.enum
+            ? c.type
+            : typeof spec.enum === 'string'
+              ? spec.enum
+              : `enum(${spec.enum.map((v) => `'${v.replaceAll("'", "''")}'`).join(',')})`;
+          return {
+            ...c,
+            type,
+            ...(spec?.generated ? { generated: spec.generated } : {}),
+            ...(spec?.using ? { using: spec.using } : {}),
+            ...(m.comments && Object.hasOwn(m.comments, c.name)
+              ? { comment: m.comments[c.name] }
+              : {}),
+          };
+        }),
+        indexes: [
+          ...expressions,
+          ...indexes.map((i) => ({
+            name: i.name,
+            columns: i.columns,
+            unique: i.unique ?? false,
+            predicate: i.predicate,
+          })),
+        ],
+        indexesManaged: !!m.indexes || !!m.expressions,
         managedIndexNames: [...indexNames],
       };
     }),

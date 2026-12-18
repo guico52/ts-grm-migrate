@@ -70,12 +70,17 @@ export class PostgresIntrospector implements Introspector {
         includeTable(String(row['table_name']), undefined),
       );
       for (const row of tables) {
+        if (row['protected'] === true || ['v', 'm'].includes(String(row['kind'])))
+          throw diagnostic('native_unsupported', row['name']);
         if (row['kind'] === 'p' || row['inherited'] === true) {
           throw diagnostic('unsupported_structure', row['name'], diagnostic('structure_table'));
         }
       }
       for (const row of columns) {
-        if (row['generated'] || row['custom_collation'] === true) {
+        if (
+          (row['generated'] && (row['generated'] !== 's' || !row['default_expr'])) ||
+          row['custom_collation'] === true
+        ) {
           throw diagnostic(
             'unsupported_structure',
             `${row['table_name']}.${row['name']}`,
@@ -116,11 +121,12 @@ export class PostgresIntrospector implements Introspector {
 /** 查询包含分区表以便明确拒绝；视图不在模型管理范围内。 */
 const TABLES_SQL = `
 select c.relname as name, c.relkind as kind,
+       exists(select 1 from pg_trigger tr where tr.tgrelid=c.oid and not tr.tgisinternal) as protected,
        exists (select 1 from pg_inherits inh where inh.inhrelid = c.oid or inh.inhparent = c.oid) as inherited
 from pg_class c
 join pg_namespace n on n.oid = c.relnamespace
 where n.nspname = $1
-  and c.relkind in ('r', 'p')
+  and c.relkind in ('r', 'p','v','m')
 order by c.relname
 `;
 
@@ -194,7 +200,8 @@ select
   c.relname as table_name,
   i.relname as name,
   ix.indisunique as is_unique,
-  (am.amname <> 'btree' or ix.indexprs is not null or ix.indnkeyatts <> ix.indnatts
+  pg_get_expr(ix.indexprs,ix.indrelid) as expression,
+  (am.amname <> 'btree' or (ix.indexprs is not null and ix.indnatts<>1) or ix.indnkeyatts <> ix.indnatts
    or not ix.indisvalid or not ix.indisready
    or coalesce((to_jsonb(ix)->>'indnullsnotdistinct')::boolean, false)
    or exists (select 1 from unnest(ix.indoption) opt where opt <> 0)
@@ -280,7 +287,8 @@ function toColumn(row: Row): Column {
     nullable: row['nullable'] === true,
     // 长度/精度已编码在 type 字符串里（"varchar(50)" / "numeric(10, 2)"），不重复承载
     length: undefined,
-    default: defaultExpr,
+    ...(row.generated ? { generated: defaultExpr } : {}),
+    default: row.generated ? undefined : defaultExpr,
     // identity 列（generated ... as identity）或 serial（默认值 nextval）都算自增
     autoIncrement:
       identity === 'a' || identity === 'd' || (defaultExpr?.startsWith('nextval(') ?? false),
@@ -331,7 +339,8 @@ function toIndex(row: Row): Index {
   return {
     name: asString(row['name']),
     ...(row['unsupported'] === true ? { unsupported: 'POSTGRES_SPECIAL_INDEX' } : {}),
-    columns: asStringArray(row['columns']),
+    ...(row.expression ? { expression: asString(row.expression) } : {}),
+    columns: row.expression ? [] : asStringArray(row['columns']),
     unique: row['is_unique'] === true,
     predicate: row['predicate'] == null ? undefined : asString(row['predicate']),
   };

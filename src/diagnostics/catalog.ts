@@ -1,5 +1,9 @@
 /** 成对的中英诊断模板。路径、SQL、标识符等取值不做翻译。 */
 export const diagnostics = {
+  native_unsupported: {
+    en: 'Unsafe or unsupported native object {0}. Review manual SQL.',
+    'zh-CN': '原生对象 {0} 不支持自动变更，请审查手写 SQL。',
+  },
   branch_invalid: {
     en: 'Check --other, --unpublished and replay order before creating a draft.',
     'zh-CN': '请核对 --other、--unpublished 和重放顺序后再创建草稿。',

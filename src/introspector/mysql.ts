@@ -28,7 +28,9 @@ export class MysqlIntrospector implements Introspector {
       (await this._options.query.query(sql)).rows;
     try {
       const tables = await query(
-        "select TABLE_NAME as name, ENGINE as engine from information_schema.TABLES where TABLE_SCHEMA = database() and TABLE_TYPE = 'BASE TABLE' order by TABLE_NAME",
+        `select t.TABLE_NAME as name,t.ENGINE as engine,
+        (t.TABLE_TYPE='VIEW' or exists(select 1 from information_schema.TRIGGERS tr where tr.EVENT_OBJECT_SCHEMA=t.TABLE_SCHEMA and tr.EVENT_OBJECT_TABLE=t.TABLE_NAME) or exists(select 1 from information_schema.PARTITIONS p where p.TABLE_SCHEMA=t.TABLE_SCHEMA and p.TABLE_NAME=t.TABLE_NAME and p.PARTITION_NAME is not null)) as protected_object
+        from information_schema.TABLES t where t.TABLE_SCHEMA=database() order by t.TABLE_NAME`,
       );
       const columns = await query(
         'select * from information_schema.COLUMNS where TABLE_SCHEMA = database() order by TABLE_NAME, ORDINAL_POSITION',
@@ -55,6 +57,7 @@ export class MysqlIntrospector implements Introspector {
       return {
         tables: managedTables.map((table) => {
           const name = str(table.name);
+          if (Number(table.protected_object)) throw diagnostic('native_unsupported', name);
           if (table.engine !== 'InnoDB')
             throw diagnostic('introspector_mysql_1', name, str(table.engine));
           const constraints = this._constraints(
@@ -79,7 +82,10 @@ export class MysqlIntrospector implements Introspector {
 
   private _column(row: Row): Column {
     const extra = str(row.EXTRA);
-    if (str(row.GENERATION_EXPRESSION) || /invisible/i.test(extra)) {
+    if (
+      (str(row.GENERATION_EXPRESSION) && !/stored generated/i.test(extra)) ||
+      /invisible/i.test(extra)
+    ) {
       throw diagnostic('introspector_mysql_3', str(row.TABLE_NAME), str(row.COLUMN_NAME));
     }
     const rawDefault = row.COLUMN_DEFAULT;
@@ -99,6 +105,7 @@ export class MysqlIntrospector implements Introspector {
       type: normalizeMysqlType(str(row.COLUMN_TYPE)),
       nullable: row.IS_NULLABLE === 'YES',
       length: undefined,
+      ...(row.GENERATION_EXPRESSION ? { generated: str(row.GENERATION_EXPRESSION) } : {}),
       default: defaultValue,
       autoIncrement: /auto_increment/i.test(extra),
       ordinal: Number(row.ORDINAL_POSITION),
@@ -166,7 +173,7 @@ export class MysqlIntrospector implements Introspector {
         entries.some(
           (r) =>
             r.SUB_PART != null ||
-            r.EXPRESSION != null ||
+            (r.EXPRESSION != null && (entries.length !== 1 || Number(r.NON_UNIQUE) === 0)) ||
             r.COLLATION === 'D' ||
             r.INDEX_TYPE !== 'BTREE' ||
             r.IS_VISIBLE === 'NO',
@@ -178,7 +185,9 @@ export class MysqlIntrospector implements Introspector {
       const columns = entries.map((r) => str(r.COLUMN_NAME));
       result.push({
         name,
-        columns,
+        ...(entries[0]!.EXPRESSION
+          ? { expression: str(entries[0]!.EXPRESSION), columns: [] }
+          : { columns }),
         unique: false,
         predicate: undefined,
         // 外键索引由 InnoDB 创建或依赖，不算用户模型的漂移。

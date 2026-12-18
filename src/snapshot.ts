@@ -93,7 +93,7 @@ export function isSchema(value: unknown): value is Schema {
     if (columns.has('') || columns.size !== t.columns.length) return false;
     if (new Set(t.indexes.map((i) => i.name)).size !== t.indexes.length) return false;
     for (const c of [...t.constraints, ...t.indexes]) {
-      if ('kind' in c ? c.kind === 'CHECK' : c.unsupported) continue;
+      if ('kind' in c ? c.kind === 'CHECK' : c.unsupported || c.expression) continue;
       if (!('columns' in c) || !c.columns.length || c.columns.some((n) => !columns.has(n)))
         return false;
     }
@@ -122,6 +122,8 @@ function isColumn(value: unknown): boolean {
     isString(type) &&
     isBoolean(nullable) &&
     (length === undefined || typeof length === 'number') &&
+    isOptionalString(value.generated) &&
+    isOptionalString(value.using) &&
     isOptionalString(def) &&
     isBoolean(autoIncrement) &&
     typeof ordinal === 'number' &&
@@ -183,6 +185,9 @@ function isIndex(value: unknown): boolean {
   const { name, columns, unique, predicate } = value;
   return (
     isString(name) &&
+    isOptionalString(value.expression) &&
+    (value.expression === undefined ||
+      (value.expression.trim() !== '' && Array.isArray(columns) && columns.length === 0)) &&
     isOptionalString(value.unsupported) &&
     isStringArray(columns) &&
     isBoolean(unique) &&
