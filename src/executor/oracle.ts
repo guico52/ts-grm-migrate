@@ -32,6 +32,24 @@ export class OracleSqlExecutor implements SqlExecutor {
     );
     return { rows: result.rows ?? [] };
   }
+  async dataTransaction(work: MigrationCompletion) {
+    try {
+      await work({
+        query: async (sql, params = []) => {
+          const result = await this.session.execute(
+            sql,
+            Object.fromEntries(params.map((v, i) => [String(i + 1), v])),
+            { autoCommit: false, outFormat: 4002 },
+          );
+          return { rows: result.rows ?? [] };
+        },
+      });
+      await this.query('commit');
+    } catch (error) {
+      await this.query('rollback');
+      throw error;
+    }
+  }
   async executeStatements(
     statements: ReadonlyArray<string>,
     complete?: MigrationCompletion,

@@ -58,6 +58,17 @@ export class MysqlSqlExecutor implements SqlExecutor {
     });
   }
 
+  async dataTransaction(work: MigrationCompletion) {
+    await this.executeStatements(['START TRANSACTION'], async (tx) => {
+      try {
+        await work(tx);
+        await tx.query('COMMIT');
+      } catch (error) {
+        await tx.query('ROLLBACK');
+        throw error;
+      }
+    });
+  }
   async executeStatements(
     statements: ReadonlyArray<string>,
     complete?: MigrationCompletion,

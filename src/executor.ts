@@ -11,6 +11,7 @@ import type { SqlQueryable } from './sql.js';
 export type MigrationCompletion = (connection: SqlQueryable) => Promise<void>;
 
 export interface SqlExecutor extends SqlQueryable {
+  dataTransaction?(work: MigrationCompletion): Promise<void>;
   /** Execute both policy assertions under the connection's file-scoped settings. */
   readonly handlesAssertions?: boolean;
   /**

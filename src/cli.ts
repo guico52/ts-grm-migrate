@@ -14,6 +14,7 @@ import { type CliLanguage, type CliMessages, messages } from './cli/messages.js'
 import type { ParsedArgs, RunOptions } from './cli/types.js';
 import type { MigrateConfig } from './config.js';
 import { loadConfig } from './config.js';
+import { loadDataJob } from './data.js';
 import { diagnostic } from './diagnostics/error.js';
 import type { DestructiveChange, Diff } from './diff/types.js';
 import type { SchemaDrift } from './drift.js';
@@ -28,6 +29,7 @@ import { deploymentGuard, workflow, workflowCommands } from './workflow.js';
 export type { ParsedArgs, RunOptions } from './cli/types.js';
 
 const commands = [
+  'data',
   'rollback',
   'dev',
   'deploy',
@@ -255,6 +257,7 @@ async function execute(
   }
 
   const allowed: Record<string, string[]> = {
+    data: ['id', 'script', 'lockfile', 'batches'],
     rollback: ['steps', 'to', 'preview', 'digest'],
     deploy: ['strict', 'require-plan', 'accept-risk'],
     validate: [],
@@ -336,6 +339,12 @@ async function execute(
       log(m.target(dbLabel));
     }
     switch (command) {
+      case 'data': {
+        const summary = await runtime.migrator.data(await loadDataJob(cwd, flags));
+        report?.({ summary });
+        log(JSON.stringify(summary));
+        return 0;
+      }
       case 'rollback': {
         const steps = flags.get('steps'),
           to = flags.get('to'),

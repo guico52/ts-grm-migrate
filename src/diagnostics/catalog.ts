@@ -1,5 +1,13 @@
 /** 成对的中英诊断模板。路径、SQL、标识符等取值不做翻译。 */
 export const diagnostics = {
+  data_changed: {
+    en: 'Script or dependency lock changed. Restore the pinned inputs before resuming.',
+    'zh-CN': '脚本或依赖锁文件已变动，请恢复原始输入后再继续。',
+  },
+  data_invalid: {
+    en: 'Expected a TypeScript batch, pinned lockfile and advancing integer cursor.',
+    'zh-CN': '需要 TypeScript 批处理、锁文件及递增整数游标。',
+  },
   rollback_digest: {
     en: 'Preview first and supply the reviewed --digest.',
     'zh-CN': '请先预览并传入已确认的 --digest。',

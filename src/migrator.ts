@@ -1,4 +1,5 @@
 import { validateAllowDropTables } from './config.js';
+import { type DataJob, runBatches } from './data.js';
 import { SqliteDdlGenerator } from './ddl/sqlite.js';
 import type { DdlGenerator } from './ddl.js';
 import { asError, DiagnosticAggregateError, diagnostic, formatError } from './diagnostics/error.js';
@@ -202,6 +203,12 @@ export class Migrator {
     });
   }
 
+  async data(job: DataJob) {
+    return this._withLocks(false, async () => {
+      await this._validatedHistory();
+      return runBatches(this._options.executor, this._options.ddl.dialect, job);
+    });
+  }
   async rollback(options: RollbackOptions) {
     return this._withLocks(false, async () => {
       const { files, applied } = await this._validatedHistory();

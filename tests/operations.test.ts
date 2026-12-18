@@ -56,3 +56,33 @@ it('reviews a complete reverse suffix and recovers from a partial rollback', asy
   expect((await cli('rollback', '--digest', (await preview()).digest)).ok).toBe(true);
   expect((await cli('deploy')).applied).toEqual(['001', '002']);
 });
+it('resumes pinned TypeScript data batches and rolls back interrupted writes', async () => {
+  db.exec(
+    'create table tgm_progress(job_id varchar(80) primary key,digest varchar(64),position_value bigint,finished int);create table items(n int);create table pause(n int);insert into pause values(1)',
+  );
+  const script = path.join(root, 'batch.mts'),
+    lock = path.join(root, 'yarn.lock');
+  const code = `export default async(db: any, cursor: number)=>{
+ if(cursor===2)return null;
+ await db.query('insert into items values(?)',[cursor+1]);
+ if(cursor===1 && (await db.query('select n from pause')).rows.length)throw new Error('stop');
+ return cursor+1;
+ }`;
+  await writeFile(script, code);
+  await writeFile(lock, 'v1');
+  const data = () => cli('data', '--id', 'job', '--script', script, '--lockfile', lock);
+  expect(await data()).toMatchObject({ cursor: 1, done: false });
+  expect((await data()).ok).toBe(false);
+  expect(db.prepare('select * from items').all()).toHaveLength(1);
+  await writeFile(lock, 'v2');
+  expect((await data()).ok).toBe(false);
+  await writeFile(lock, 'v1');
+  await writeFile(script, `${code}\n`);
+  expect((await data()).ok).toBe(false);
+  await writeFile(script, code);
+  db.exec('delete from pause');
+  expect((await data()).cursor).toBe(2);
+  expect((await data()).done).toBe(true);
+  expect((await data()).batches).toBe(0);
+  expect(db.prepare('select * from items').all()).toEqual([{ n: 1 }, { n: 2 }]);
+});

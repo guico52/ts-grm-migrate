@@ -8,6 +8,7 @@ Usage: tgm <command> [options]
 Commands:
   pull [--tables A,B]          Preview models [--out path --write]
   rollback [--steps N | --to ID]  Review --preview then execute --digest SHA256
+  data --id ID --script file.mts --lockfile path [--batches N]  Resume data migration
   create -n <name> [--rollback] Create SQL and optional manual recovery file
   plan [--offline]             Preview model SQL and data risks
   plan --pending               Review actual pending SQL
@@ -144,6 +145,7 @@ const zhCN = {
 命令:
   pull [--tables A,B]          预览反向模型 [--out path --write]
   rollback [--steps N | --to ID]  先 --preview 再以 --digest SHA256 执行
+  data --id ID --script file.mts --lockfile path [--batches N]  继续数据迁移
   create -n <name> [--rollback] 创建 SQL 和可选的手工回退文件
   plan [--offline]             预览模型 SQL 与数据风险
   plan --pending               审查实际待执行 SQL

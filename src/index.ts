@@ -26,6 +26,7 @@ export type {
 } from './config.js';
 // ---- 配置与运行时（CLI 与程序化调用共用同一条组装链）--------------------
 export { CONFIG_FILENAMES, defineConfig, loadConfig } from './config.js';
+export type { DataBatch, DataJob } from './data.js';
 export { MysqlDdlGenerator } from './ddl/mysql.js';
 export { OracleDdlGenerator } from './ddl/oracle.js';
 export { PostgresDdlGenerator } from './ddl/postgres.js';
