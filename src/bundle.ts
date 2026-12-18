@@ -1,0 +1,127 @@
+import { execFile } from 'node:child_process';
+import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { findPackageJSON } from 'node:module';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import type { DatabaseConfig, MigrateConfig } from './config.js';
+import { diagnostic } from './diagnostics/error.js';
+import { manifest, matchManifest } from './manifest.js';
+import { createRuntime } from './runtime.js';
+import type { Schema } from './schema/model.js';
+import { checksumOf, FileMigrationStore, type MigrationFile } from './store.js';
+import { deploymentGuard } from './workflow.js';
+
+const launcher = `import {readFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+const load=name=>readFile(new URL(name,import.meta.url));
+const manifest=await load('checksums.json');
+if(hash(manifest)!==process.env.TGM_BUNDLE_SHA)throw Error('Bundle digest mismatch');
+for(const [name,digest] of Object.entries(JSON.parse(manifest))){
+ if(hash(await load(name))!==digest)throw Error('Bundle content mismatch');
+}
+const {deployBundle}=await import('./dist/index.mjs');
+const result=await deployBundle(import.meta.dirname,JSON.parse(process.env.TGM_DATABASE),process.env.TGM_ACCEPT_RISK);
+console.log(JSON.stringify({applied:result.applied,drift:result.drift.map(d=>d.table)}));
+if(result.drift.length)process.exitCode=1;
+`;
+export async function buildBundle(
+  config: MigrateConfig,
+  output: string,
+  input: string,
+  files: MigrationFile[],
+  points: Map<string, Schema>,
+  model: Schema,
+) {
+  const dialect = config.dialect ?? 'postgres';
+  const plan = await matchManifest(input, true, (n) => manifest(config, files, points, n, model));
+  const driver = {
+    sqlite: 'better-sqlite3',
+    postgres: 'pg',
+    mysql: 'mysql2',
+    mssql: 'mssql',
+    oracle: 'oracledb',
+  }[dialect];
+  const dependencies: Record<string, string> = {};
+  for (const pkg of ['@ts-grm/core', '@ts-grm/sql', 'proper-lockfile', 'picomatch', driver]) {
+    const location = findPackageJSON(pkg, import.meta.url);
+    if (!location) throw diagnostic('bundle_invalid');
+    dependencies[pkg] = JSON.parse(await readFile(location, 'utf8')).version;
+  }
+  const dist = path.resolve(import.meta.dirname, '../dist');
+  await mkdir(output);
+  const save = (name: string, data: unknown) =>
+    writeFile(path.join(output, name), JSON.stringify(data), { flag: 'wx' });
+  await mkdir(path.join(output, 'dist'));
+  for (const name of await readdir(dist))
+    if (name.endsWith('.mjs'))
+      await copyFile(path.join(dist, name), path.join(output, 'dist', name));
+  await save('package.json', { private: true, type: 'module', dependencies });
+  await promisify(execFile)(
+    'npm',
+    ['install', '--ignore-scripts', '--package-lock-only', '--no-audit', '--no-fund'],
+    { cwd: output },
+  );
+  await writeFile(path.join(output, 'deploy.mjs'), launcher);
+  await save('target.json', {
+    model,
+    dialect,
+    schema: config.schema,
+    excludeTables: config.excludeTables?.map((x) =>
+      typeof x === 'string' ? x : [x.source, x.flags],
+    ),
+  });
+  await copyFile(input, path.join(output, 'review.json'));
+  const dir = path.join(output, 'migrations');
+  await mkdir(dir);
+  const store = new FileMigrationStore(dir, dialect);
+  for (const file of files) {
+    if (!/^[A-Za-z0-9_.-]+$/.test(file.id)) throw diagnostic('bundle_invalid');
+    await store.write(file);
+    const point = points.get(file.id);
+    if (point) {
+      const { checkpoint, publishCheckpoint } = await import('./checkpoints.js');
+      await publishCheckpoint(
+        dir,
+        checkpoint(files.slice(0, files.indexOf(file) + 1), dialect, point),
+      );
+    }
+  }
+  const packed = await store.loadHistory();
+  await matchManifest(path.join(output, 'review.json'), true, (n) =>
+    manifest(config, packed.files, packed.points, n, model),
+  );
+  const checks: Record<string, string> = {};
+  for (const name of (await readdir(output, { recursive: true, withFileTypes: true }))
+    .filter((f) => f.isFile())
+    .map((f) => path.relative(output, path.join(f.parentPath, f.name)).split(path.sep).join('/'))
+    .sort()) {
+    checks[name] = checksumOf(await readFile(path.join(output, name), 'utf8'));
+  }
+  await save('checksums.json', checks);
+  return { digest: plan.digest, bundleDigest: checksumOf(JSON.stringify(checks)) };
+}
+
+export async function deployBundle(dir: string, database: DatabaseConfig, approval?: string) {
+  const { model, dialect, schema, excludeTables } = JSON.parse(
+    await readFile(path.join(dir, 'target.json'), 'utf8'),
+  );
+  const config: MigrateConfig = {
+    models: [],
+    database,
+    dialect,
+    schema,
+    migrationsDir: 'migrations',
+    excludeTables: excludeTables?.map((x: string | [string, string]) =>
+      typeof x === 'string' ? x : new RegExp(...x),
+    ),
+  };
+  const runtime = await createRuntime(config, dir, { frozenTarget: model });
+  try {
+    return await runtime.migrator.deploy(
+      deploymentGuard(config, dir, runtime, path.join(dir, 'review.json'), approval),
+    );
+  } finally {
+    await runtime.close();
+  }
+}

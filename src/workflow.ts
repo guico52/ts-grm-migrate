@@ -51,6 +51,7 @@ export async function actual(
 }
 
 export const workflowCommands = [
+  'bundle',
   'conflicts',
   'rebase',
   'finalize',
@@ -81,6 +82,7 @@ export async function workflow(
     return differences.length;
   };
   const allowed: Record<string, string[]> = {
+    bundle: ['plan', 'out'],
     conflicts: ['other'],
     rebase: ['other', 'unpublished', 'target'],
     pull: ['tables', 'schema', 'out', 'write', 'merge'],
@@ -122,6 +124,22 @@ export async function workflow(
       log(JSON.stringify(summary));
       report?.({ summary, reason: 'conflict' });
       return summary.conflicts.length ? 1 : 0;
+    }
+    if (command === 'bundle') {
+      const out = flags.get('out');
+      if (typeof out !== 'string' || !out.trim()) throw diagnostic('bundle_invalid');
+      const { buildBundle } = await import('./bundle.js');
+      const summary = await buildBundle(
+        config,
+        path.resolve(cwd, out),
+        manifestPath(cwd, flags.get('plan')),
+        files,
+        points,
+        managed(await offlineTools(config, cwd).targetSchema(), config),
+      );
+      log(JSON.stringify(summary));
+      report?.({ summary });
+      return 0;
     }
     const head = files.at(-1);
     const last = head && points.get(head.id);

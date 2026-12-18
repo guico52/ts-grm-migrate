@@ -69,6 +69,7 @@ export interface Runtime {
 }
 
 export interface RuntimeOptions {
+  readonly frozenTarget?: import('./schema/model.js').Schema;
   /** 只做检查：不初始化 schema，也不写 SQLite 数据库。 */
   readonly readOnly?: boolean;
   /**
@@ -278,7 +279,11 @@ async function assembleRuntime(
     throw diagnostic('runtime_8', dialect, schema);
   }
 
-  const { ddl, targetSchema } = modelTools(config, cwd, dialect, schema, driver);
+  const tools = modelTools(config, cwd, dialect, schema, driver);
+  const ddl = tools.ddl;
+  const targetSchema = options.frozenTarget
+    ? async () => options.frozenTarget!
+    : tools.targetSchema;
   const migrator = new Migrator({
     files: new FileMigrationStore(migrationsDir, dialect),
     history: new DatabaseMigrationHistoryStore({ executor, dialect, schema }),

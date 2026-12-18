@@ -1,5 +1,9 @@
 /** 成对的中英诊断模板。路径、SQL、标识符等取值不做翻译。 */
 export const diagnostics = {
+  bundle_invalid: {
+    en: 'Bundle requires a fresh directory, safe file names and installed runtime dependencies.',
+    'zh-CN': '部署包需要新目录、安全文件名和已安装的运行时依赖。',
+  },
   native_unsupported: {
     en: 'Unsafe or unsupported native object {0}. Review manual SQL.',
     'zh-CN': '原生对象 {0} 不支持自动变更，请审查手写 SQL。',
