@@ -1,5 +1,8 @@
+import { execFile } from 'node:child_process';
 import { link, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import type { MigrateConfig } from './config.js';
 import { diagnostic } from './diagnostics/error.js';
 import { createRuntime } from './runtime.js';
@@ -136,6 +139,25 @@ export function renderModels(schema: Schema, names: Readonly<Record<string, stri
   return { source: lines.join('\n'), warnings };
 }
 
+async function mergeSource(local: string, base: string, incoming: string) {
+  if (local === base) return incoming;
+  if (incoming === base || local === incoming) return local;
+  const temp = await mkdtemp(path.join(tmpdir(), 'tgm-merge-'));
+  try {
+    const files = ['local', 'base', 'incoming'].map((name) => path.join(temp, name));
+    await Promise.all([local, base, incoming].map((text, i) => writeFile(files[i]!, text)));
+    const { stdout } = await promisify(execFile)('git', ['merge-file', '-p', ...files], {
+      encoding: 'utf8',
+      maxBuffer: 16 * 1024 * 1024,
+    }).catch(() => {
+      throw diagnostic('flow_pull_11');
+    });
+    return stdout;
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+}
+
 export async function pull(
   config: MigrateConfig,
   cwd: string,
@@ -149,7 +171,7 @@ export async function pull(
   if (
     output === true ||
     (output !== undefined && !output.trim()) ||
-    (flags.has('write') && !output)
+    ((flags.has('write') || flags.has('merge')) && !output)
   )
     throw diagnostic('flow_pull_10');
   if (selection === true || schema === true || schema?.trim() === '')
@@ -189,22 +211,40 @@ export async function pull(
       return 0;
     }
     const dest = path.resolve(cwd, output);
-    const content = `// tgm-generated ${checksumOf(source)}\n${source}`;
+    const baseFile = (hash: string) => path.join(path.dirname(dest), '.tgm-bases', `${hash}.txt`);
+    const header = `// tgm-generated ${checksumOf(source)}\n`;
+    let content = header + source;
     const old = await readFile(dest, 'utf8').catch((e) => {
       if (e.code === 'ENOENT') return undefined;
       throw e;
     });
+    if (old !== undefined) {
+      const first = old.indexOf('\n');
+      const digest = old.slice(0, first).match(/^\/\/ tgm-generated ([a-f0-9]{64})$/)?.[1];
+      if (!digest || first < 0) throw diagnostic('flow_pull_11');
+      const local = old.slice(first + 1);
+      if (checksumOf(local) !== digest) {
+        if (!flags.has('merge')) throw diagnostic('flow_pull_11');
+        const base = await readFile(baseFile(digest), 'utf8').catch(() => {
+          throw diagnostic('flow_pull_11');
+        });
+        if (checksumOf(base) !== digest) throw diagnostic('flow_pull_11');
+        content = header + (await mergeSource(local, base, source));
+      }
+    }
+    if (flags.has('merge') && flags.has('write')) {
+      const file = baseFile(checksumOf(source));
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file, source, { flag: 'wx' }).catch(async (e) => {
+        if (e.code !== 'EEXIST' || (await readFile(file, 'utf8')) !== source)
+          throw diagnostic('flow_pull_11');
+      });
+    }
     if (old === content) {
       log('No changes.');
       return 0;
     }
     if (old !== undefined) {
-      const first = old.indexOf('\n');
-      if (
-        first < 0 ||
-        old.slice(0, first) !== `// tgm-generated ${checksumOf(old.slice(first + 1))}`
-      )
-        throw diagnostic('flow_pull_11');
       log(
         old
           .split('\n')

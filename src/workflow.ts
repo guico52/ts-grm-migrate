@@ -83,7 +83,7 @@ export async function workflow(
   const allowed: Record<string, string[]> = {
     conflicts: ['other'],
     rebase: ['other', 'unpublished', 'target'],
-    pull: ['tables', 'schema', 'out', 'write'],
+    pull: ['tables', 'schema', 'out', 'write', 'merge'],
     verify: ['target', 'init-snapshot', 'plan'],
     generate: ['name', 'preview', 'from', 'interactive', 'draft'],
     finalize: ['id', 'target'],

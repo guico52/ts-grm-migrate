@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
@@ -110,4 +110,23 @@ it('finds FK and object conflicts and rebases independent unpublished DDL into a
   expect(result.migrationId).toMatch(/_rebase$/);
   expect((await cli('history')).history).toHaveLength(2);
   expect((await cli('conflicts', '--other', other)).incoming).toEqual(['003']);
+});
+it('merges independent custom relationships and rejects overlapping model edits', async () => {
+  db.exec('create table PERSON(ID integer primary key, NAME text not null)');
+  const dest = path.join(root, 'models.ts');
+  const pull = () => cli('pull', '--merge', '--out', dest, '--write');
+  expect((await pull()).written).toBe(true);
+  const original = await readFile(dest, 'utf8');
+  await writeFile(dest, original.replace('  id =', '  books = prop.o2m(Book);\n  id ='));
+  db.exec('alter table PERSON add column AGE integer');
+  expect((await pull()).written).toBe(true);
+  const merged = await readFile(dest, 'utf8');
+  expect(merged).toContain('prop.o2m(Book)');
+  expect(merged).toContain('age =');
+  expect((await pull()).written).toBe(false);
+  const custom = merged.replace('age =', 'customAge =');
+  await writeFile(dest, custom);
+  db.exec('alter table PERSON rename column AGE to YEARS');
+  expect((await pull()).diagnostic).toBe('flow_pull_11');
+  expect(await readFile(dest, 'utf8')).toBe(custom);
 });

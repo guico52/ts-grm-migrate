@@ -47,6 +47,7 @@ const BOOLEAN_FLAGS = new Set([
   'preview',
   'markdown',
   'write',
+  'merge',
   'offline',
   'pending',
   'unpublished',
