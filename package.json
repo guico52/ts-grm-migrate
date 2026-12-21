@@ -119,6 +119,7 @@
   },
   "homepage": "https://github.com/guico52/ts-grm-migrate#readme",
   "dependencies": {
+    "@babel/parser": "7.29.9",
     "picomatch": "4.0.7",
     "proper-lockfile": "4.1.2"
   }

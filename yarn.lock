@@ -222,7 +222,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@babel/parser@npm:^7.29.7":
+"@babel/parser@npm:7.29.9, @babel/parser@npm:^7.29.7":
   version: 7.29.9
   resolution: "@babel/parser@npm:7.29.9"
   dependencies:
@@ -2921,6 +2921,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "ts-grm-migrate@workspace:."
   dependencies:
+    "@babel/parser": "npm:7.29.9"
     "@biomejs/biome": "npm:2.3.5"
     "@ts-grm/core": "npm:^0.0.13"
     "@ts-grm/sql": "npm:^0.0.13"

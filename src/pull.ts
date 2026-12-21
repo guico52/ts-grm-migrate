@@ -166,6 +166,12 @@ export async function pull(
   log: (s: string) => void,
   report?: import('./cli/json.js').Report,
 ) {
+  const strategy = flags.get('strategy');
+  if (
+    (strategy !== undefined && (strategy !== 'ast' || !flags.has('merge'))) ||
+    (flags.has('split') && strategy !== 'ast')
+  )
+    throw diagnostic('flow_pull_10');
   const selection = flags.get('tables');
   const schema = flags.get('schema') ?? config.schema;
   const output = flags.get('out');
@@ -212,6 +218,12 @@ export async function pull(
       return 0;
     }
     const dest = path.resolve(cwd, output);
+    if (strategy === 'ast') {
+      const { writeModels } = await import('./model-merge.js');
+      const changed = await writeModels(dest, source, flags.has('split'), flags.has('write'), log);
+      report?.({ summary: { changed, written: flags.has('write') && !!changed.length } });
+      return 0;
+    }
     const baseFile = (hash: string) => path.join(path.dirname(dest), '.tgm-bases', `${hash}.txt`);
     const header = `// tgm-generated ${checksumOf(source)}\n`;
     let content = header + source;

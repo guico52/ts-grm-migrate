@@ -376,3 +376,66 @@ it('compacts generated structure, keeps DML and safely bridges a partial deploym
   await writeFile(config, compact.replace('db.sqlite', 'fresh.sqlite'));
   expect((await cli('deploy', '--strict')).applied).toHaveLength(2);
 });
+it('merges model fields by AST across files without discarding local methods', async () => {
+  db.exec(
+    'create table PERSON(ID integer primary key,NAME text);create table TEAM(ID integer primary key);',
+  );
+  const out = path.join(root, 'models');
+  const pull = () =>
+    cli('pull', '--merge', '--strategy', 'ast', '--split', '--out', out, '--write');
+  expect((await pull()).ok).toBe(true);
+  const person = path.join(out, 'Person.mts'),
+    team = path.join(out, 'Team.mts');
+  const code = (await readFile(person, 'utf8')).replace(
+    'class {',
+    'class {\n // business\n greet(){return this.name}',
+  );
+  await writeFile(person, code);
+  db.exec('alter table PERSON add column AGE integer;alter table TEAM add column TITLE text');
+  expect((await pull()).ok).toBe(true);
+  const updated = await readFile(person, 'utf8');
+  expect(updated).toContain('age =');
+  expect(updated).toContain('// business');
+  expect(updated).toContain('greet()');
+  const before = await readFile(team, 'utf8');
+  await writeFile(person, updated.replace('age =', 'age = custom; other ='));
+  db.exec('alter table TEAM add column EXTRA integer;alter table PERSON drop column AGE');
+  expect((await pull()).ok).toBe(false);
+  expect(await readFile(team, 'utf8')).toBe(before);
+});
+it('persists ordered composite UUID keys atomically across concurrent retries', async () => {
+  expect((await cli('create', '-n', 'init', '--progress-table', '--keys')).ok).toBe(true);
+  expect((await cli('deploy')).ok).toBe(true);
+  db.exec('create table visited(n integer primary key)');
+  const file = path.join(root, 'keys.mts'),
+    lock = path.join(root, 'pin');
+  await writeFile(lock, 'pin');
+  await writeFile(
+    file,
+    `export default async(db,key)=>{
+ const n=key?key[1]+1:1;
+ if(n>3)return null;
+ await db.query('insert into visited values(?)',[n]);
+ return ['b491987e-38ff-42df-93e4-2c1375c3760d',n];
+ }`,
+  );
+  const go = () =>
+    cli(
+      'data',
+      '--keys',
+      '--script',
+      file,
+      '--id',
+      'keys',
+      '--lockfile',
+      lock,
+      '--delay-ms',
+      '5',
+      '--batches',
+      '2',
+    );
+  const runs = await Promise.all([go(), go()]);
+  expect(runs.some((r) => r.ok)).toBe(true);
+  expect((await go()).done).toBe(true);
+  expect(db.prepare('select n from visited order by n').pluck().all()).toEqual([1, 2, 3]);
+});

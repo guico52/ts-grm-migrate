@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { DiagnosticError, diagnostic } from './diagnostics/error.js';
 import type { DialectName } from './dialect.js';
@@ -9,7 +10,28 @@ import type { SqlQueryable } from './sql.js';
 import { checksumOf } from './store.js';
 
 export type DataBatch = (connection: SqlQueryable, cursor: number) => Promise<number | null>;
+export type CursorKey = readonly (number | string)[];
+export type KeyBatch = (
+  connection: SqlQueryable,
+  key: CursorKey | null,
+) => Promise<CursorKey | null>;
+function validateKey(key: CursorKey, previous: CursorKey | null) {
+  if (
+    !Array.isArray(key) ||
+    !key.length ||
+    key.some((v) => typeof v !== 'string' && !Number.isSafeInteger(v)) ||
+    JSON.stringify(key).length > 900
+  )
+    throw diagnostic('data_invalid');
+  if (!previous) return;
+  if (previous.length !== key.length || key.some((v, i) => typeof v !== typeof previous[i]))
+    throw diagnostic('data_invalid');
+  const i = key.findIndex((v, i) => v !== previous[i]);
+  if (i < 0 || key[i]! <= previous[i]!) throw diagnostic('data_invalid');
+}
 export interface DataJob {
+  delayMs?: number;
+  keyed?: boolean;
   id: string;
   digest: string;
   batch: DataBatch;
@@ -50,6 +72,15 @@ export async function dataInputs(cwd: string, flags: ReadonlyMap<string, true | 
     limit < 1
   )
     throw diagnostic('data_invalid');
+  const keyed = flags.has('keys');
+  const delayMs = Number(flags.get('delay-ms') ?? 0);
+  if (
+    flags.get('delay-ms') === true ||
+    !Number.isSafeInteger(delayMs) ||
+    delayMs < 0 ||
+    delayMs > 60000
+  )
+    throw diagnostic('data_invalid');
   const file = path.resolve(cwd, script);
   const inputs = flags.get('inputs');
   if (inputs !== undefined && (typeof inputs !== 'string' || !inputs.trim()))
@@ -57,6 +88,7 @@ export async function dataInputs(cwd: string, flags: ReadonlyMap<string, true | 
   const fingerprint = async () =>
     checksumOf(
       JSON.stringify([
+        ...(keyed ? ['keys-v1'] : []),
         await readFile(file, 'utf8'),
         await readFile(path.resolve(cwd, lock), 'utf8'),
         ...(inputs ? [await inputTree(path.resolve(cwd, inputs))] : []),
@@ -64,18 +96,18 @@ export async function dataInputs(cwd: string, flags: ReadonlyMap<string, true | 
     );
   const digest = await fingerprint();
   if (flags.has('digest') && flags.get('digest') !== digest) throw diagnostic('data_changed');
-  return { file, id, limit, digest, fingerprint };
+  return { file, id, limit, digest, fingerprint, keyed, delayMs };
 }
 
 export async function loadDataJob(
   cwd: string,
   flags: ReadonlyMap<string, true | string>,
 ): Promise<DataJob> {
-  const { file, id, limit, digest, fingerprint } = await dataInputs(cwd, flags);
+  const { file, id, limit, digest, fingerprint, keyed, delayMs } = await dataInputs(cwd, flags);
   const { default: batch } = await import(`${pathToFileURL(file).href}?sha=${digest}`);
   if (typeof batch !== 'function' || digest !== (await fingerprint()))
     throw diagnostic('data_invalid');
-  return { id, digest, batch, limit };
+  return { id, digest, batch, limit, keyed, delayMs };
 }
 
 function parameter(dialect: DialectName, n: number) {
@@ -125,10 +157,13 @@ export async function runBatches(db: SqlExecutor, dialect: DialectName, job: Dat
   let batches = 0,
     done = false,
     cursor = 0;
+  let key: CursorKey | null = null;
+  const keyed = job.keyed;
+  const keyColumn = keyed ? ',position_key' : '';
   while (!done && batches < limit) {
     const work = async (tx: SqlQueryable) => {
       const { rows } = await tx.query(
-        `select job_id, digest, position_value, finished from tgm_progress where job_id=${param(1)}`,
+        `select job_id, digest, position_value, finished${keyColumn} from tgm_progress where job_id=${param(1)}`,
         [id],
       );
       const row = rows[0];
@@ -142,21 +177,38 @@ export async function runBatches(db: SqlExecutor, dialect: DialectName, job: Dat
         if ((row.digest ?? row.DIGEST) !== digest) throw diagnostic('data_changed');
         cursor = Number(row.position_value ?? row.POSITION_VALUE);
         if (!Number.isSafeInteger(cursor) || cursor < 0) throw diagnostic('data_invalid');
+        if (keyed) {
+          const stored = row.position_key ?? row.POSITION_KEY;
+          key = stored == null ? null : JSON.parse(String(stored));
+          if (key !== null) validateKey(key, null);
+          else if (cursor !== 0) throw diagnostic('data_invalid');
+        }
         if (Number(row.finished ?? row.FINISHED) === 1) {
           done = true;
           return;
         }
       }
-      const next = await batch(tx, cursor);
+      const nextKey = keyed ? await (batch as unknown as KeyBatch)(tx, key) : null;
+      if (nextKey !== null) {
+        validateKey(nextKey, key);
+        key = nextKey;
+      }
+      const next = keyed ? (nextKey === null ? null : cursor + 1) : await batch(tx, cursor);
       if (next !== null && (!Number.isSafeInteger(next) || next <= cursor))
         throw diagnostic('data_invalid');
       done = next === null;
       cursor = next ?? cursor;
-      const values = [digest, cursor, done ? 1 : 0, id];
+      const values = [
+        digest,
+        cursor,
+        done ? 1 : 0,
+        ...(keyed ? [key ? JSON.stringify(key) : null] : []),
+        id,
+      ];
       await tx.query(
         row
-          ? `update tgm_progress set digest=${param(1)},position_value=${param(2)},finished=${param(3)} where job_id=${param(4)}`
-          : `insert into tgm_progress(digest,position_value,finished,job_id) values(${[1, 2, 3, 4].map(param).join(',')})`,
+          ? `update tgm_progress set digest=${param(1)},position_value=${param(2)},finished=${param(3)} ${keyed ? `,position_key=${param(4)}` : ''} where job_id=${param(values.length)}`
+          : `insert into tgm_progress(digest,position_value,finished${keyColumn},job_id) values(${values.map((_, i) => param(i + 1)).join(',')})`,
         values,
       );
       batches++;
@@ -165,6 +217,7 @@ export async function runBatches(db: SqlExecutor, dialect: DialectName, job: Dat
       if (db.dataTransaction) await db.dataTransaction(work);
       else if (dialect === 'mysql' || dialect === 'oracle') throw diagnostic('data_invalid');
       else await db.executeStatements([], work);
+      if (!done && batches < limit && job.delayMs) await wait(job.delayMs);
     } catch (error) {
       if (
         error instanceof Error &&

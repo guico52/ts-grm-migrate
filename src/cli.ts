@@ -46,6 +46,8 @@ const commands = [
   ...workflowCommands,
 ];
 const BOOLEAN_FLAGS = new Set([
+  'split',
+  'keys',
   'progress-table',
   'init-snapshot',
   'preview',
@@ -272,7 +274,17 @@ async function execute(
   }
 
   const allowed: Record<string, string[]> = {
-    data: ['id', 'script', 'lockfile', 'batches', 'inputs', 'preview', 'digest'],
+    data: [
+      'keys',
+      'delay-ms',
+      'id',
+      'script',
+      'lockfile',
+      'batches',
+      'inputs',
+      'preview',
+      'digest',
+    ],
     rollback: ['steps', 'to', 'preview', 'digest'],
     deploy: ['strict', 'require-plan', 'accept-risk'],
     catalog: ['schemas'],

@@ -99,14 +99,14 @@ export async function workflow(
     bundle: ['plan', 'out'],
     conflicts: ['other'],
     rebase: ['other', 'unpublished', 'target'],
-    pull: ['tables', 'schema', 'out', 'write', 'merge'],
+    pull: ['strategy', 'split', 'tables', 'schema', 'out', 'write', 'merge'],
     verify: ['target', 'init-snapshot', 'plan'],
     generate: ['name', 'preview', 'from', 'interactive', 'draft'],
     finalize: ['id', 'target'],
     plan: ['offline', 'pending', 'out', 'online'],
     lint: ['sarif'],
     graph: ['out', 'other'],
-    create: ['name', 'rollback', 'progress-table'],
+    create: ['name', 'rollback', 'keys', 'progress-table'],
     history: ['markdown'],
     diff: [],
   };
@@ -254,7 +254,11 @@ export async function workflow(
       if (typeof name !== 'string' || !name.trim()) throw diagnostic('flow_workflow_4');
       const id = nextMigrationId(files, name);
       if (head && id <= head.id) throw diagnostic('flow_workflow_5');
-      const sql = flags.has('progress-table') ? `${progressSQL}\n` : '-- Add reviewed SQL here.\n';
+      if (flags.has('keys') && !flags.has('progress-table')) throw diagnostic('data_invalid');
+      const progress = flags.has('keys')
+        ? progressSQL.replace('finished int', 'position_key varchar(1000),finished int')
+        : progressSQL;
+      const sql = flags.has('progress-table') ? `${progress}\n` : '-- Add reviewed SQL here.\n';
       await store.write({ id, sortKey: id, sql, checksum: checksumOf(sql) });
       if (flags.has('rollback')) {
         await mkdir(path.join(dir, 'rollback'), { recursive: true });

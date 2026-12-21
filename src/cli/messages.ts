@@ -11,9 +11,9 @@ Commands:
   review                       Check SQL and snapshot against models offline
   ci [--target METHOD]         Review then replay [--accept-risk SHA256]
   doctor                       Check project and database readiness without writes
-  pull [--tables A,B]          Preview models [--out path --write]
+  pull [--tables A,B] [--merge --strategy ast --split]          Preview models [--out path --write]
   rollback [--steps N | --to ID]  Review --preview then execute --digest SHA256
-  data --id ID --script file.mts --lockfile path [--batches N] [--inputs DIR] [--preview | --digest SHA256]  Resume data migration
+  data [--keys] [--delay-ms N] --id ID --script file.mts --lockfile path [--batches N] [--inputs DIR] [--preview | --digest SHA256]  Resume data migration
   conflicts --other DIR        Inspect branch overlap. rebase --other DIR --unpublished --target METHOD
   bundle --plan FILE --out DIR  Package verified SQL and runtime
   transition --other DIR [--preview]  Finish a verified legacy prefix
@@ -159,9 +159,9 @@ const zhCN = {
   review                       离线审查 SQL、快照和模型
   ci [--target METHOD]         审查并隔离重放 [--accept-risk SHA256]
   doctor                       只读检查项目、数据库和隔离重放环境
-  pull [--tables A,B]          预览反向模型 [--out path --write]
+  pull [--tables A,B] [--merge --strategy ast --split]          预览反向模型 [--out path --write]
   rollback [--steps N | --to ID]  先 --preview 再以 --digest SHA256 执行
-  data --id ID --script file.mts --lockfile path [--batches N] [--inputs DIR] [--preview | --digest SHA256]  继续数据迁移
+  data [--keys] [--delay-ms N] --id ID --script file.mts --lockfile path [--batches N] [--inputs DIR] [--preview | --digest SHA256]  继续数据迁移
   conflicts --other DIR        分支冲突检查。rebase --other DIR --unpublished --target METHOD
   bundle --plan FILE --out DIR  打包已验证 SQL 和运行时
   transition --other DIR [--preview]  完成已校验的旧迁移前缀

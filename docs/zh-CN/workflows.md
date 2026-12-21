@@ -161,3 +161,9 @@ CREATE TABLE tgm_progress (
 `plan --online` 读取版本并提供在线 DDL 候选，不自动执行或承诺无锁。按同一标识依次使用 SQL 文件头 `-- tgm:phase names expand`、dual-write、backfill、validate、contract。每阶段必须提供 before 和 after 数据库断言，backfill 还须 requires-data。双写、旧应用下线等应用状态由团队通过可信数据库标记和断言确认。只能按顺序追加阶段。
 
 使用 `squash --mode schema --target memory --through ID --out compact` 只压缩可由快照精确重建的连续 DDL 前缀。工具分别在空库重放旧链和直建 SQL，双向比较对象。把压缩点设在第一条手写 SQL 或 DML 之前，后续文件逐个保留。备份原目录。切换到 compact 后，部分已应用的旧库先执行 `transition --other ./old --preview`，复核后去掉 --preview 补齐旧链，再 deploy。该命令会执行旧 SQL，保留原始事务和文件 ID。完整旧库和新库直接 deploy。禁止跨压缩点回退。
+
+### AST 与复合游标
+
+`pull --merge --strategy ast --split --out ./entities --write` 按模型拆分 .mts，通过物理表名和生成属性匹配。更新字段初始化表达式，保留独立注释、业务方法和本地修改。重叠编辑、实体重命名和不支持的映射需手工合并。先去掉 --write 预览。写入前检查全部文件，逐文件替换，不能保证断电时跨文件原子性。移除表不会删除旧文件。
+
+新项目用 `create -n progress --progress-table --keys`，旧进度表手动增加可空 position_key varchar(1000)。运行 data --keys --delay-ms 200。脚本接收 null 或上一批键数组，返回按 JS 字典顺序严格递增的字符串或安全整数元组（UUID 也放入数组），完成返回 null。进度与每批一起提交。使用与键序一致的数据库排序、稳定主键、双写和最终补漏检查。--batches 限制执行批数，再次运行相同任务继续。不要将敏感数据作为游标。
