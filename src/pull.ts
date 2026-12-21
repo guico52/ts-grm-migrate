@@ -5,6 +5,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import type { MigrateConfig } from './config.js';
 import { diagnostic } from './diagnostics/error.js';
+import { ownership } from './ownership.js';
 import { createRuntime } from './runtime.js';
 import type { Column, Schema, Table } from './schema/model.js';
 import { checksumOf, DEFAULT_HISTORY_TABLE } from './store.js';
@@ -189,7 +190,7 @@ export async function pull(
     const requested = selection?.split(',').map((x) => x.trim());
     const all = await runtime.introspector.introspect({
       includeTables: requested ? new Set(requested) : undefined,
-      excludeTables: [...(config.excludeTables ?? []), DEFAULT_HISTORY_TABLE],
+      excludeTables: [...(ownership(config) ?? []), DEFAULT_HISTORY_TABLE],
       onExcludedReference: (a, b) => incoming.push([a, b]),
     });
     if (requested)

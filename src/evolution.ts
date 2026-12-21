@@ -7,6 +7,7 @@ import type { Diff } from './diff/types.js';
 import { SchemaDiffer } from './differ.js';
 import { withDraftFiles } from './drafts.js';
 import { toSqlFile } from './migrator.js';
+import { ownership } from './ownership.js';
 import { replayTarget } from './replay.js';
 import { offlineTools } from './runtime.js';
 import { sqlTokens } from './schema/checks.js';
@@ -87,7 +88,7 @@ export async function reverse(
         await runtime.migrator.deploy();
         async function assertSchema(expected: Schema) {
           const actual = await runtime.introspector.introspect({
-            excludeTables: [DEFAULT_HISTORY_TABLE, ...(config.excludeTables ?? [])],
+            excludeTables: [DEFAULT_HISTORY_TABLE, ...(ownership(config) ?? [])],
           });
           if (
             differ.diff(actual, expected).changes.length ||

@@ -40,6 +40,7 @@ import type { Introspector } from './introspector.js';
 import { type MigrationProgress, Migrator } from './migrator.js';
 import { modelLoadError } from './model-load-error.js';
 import { loadModelFiles } from './model-loader.js';
+import { historyName, ownership } from './ownership.js';
 import { tableDefsToSchema } from './schema/adapter.js';
 import { applyMetadata } from './schema/metadata.js';
 import { openOracle, openSqlServer } from './server/connections.js';
@@ -106,6 +107,7 @@ export async function createRuntime(
 ): Promise<Runtime> {
   // 方言在装配之前就定死：未实现的直接拒掉，并说清楚上游由谁提供，
   // 而不是等运行到 introspection/执行阶段才炸（见 src/dialect.ts）
+  ownership(config);
   validateExcludeTables(config.excludeTables);
   validateAllowDropTables(config.allowDropTables);
   const dialect = config.dialect ?? 'postgres';
@@ -345,14 +347,21 @@ async function assembleRuntime(
     schema: config.schema,
     readOnly: options.readOnly,
     files: new FileMigrationStore(migrationsDir, dialect),
-    history: new DatabaseMigrationHistoryStore({ executor, dialect, schema }),
+    history: new DatabaseMigrationHistoryStore({
+      executor,
+      dialect,
+      schema,
+      table: historyName(config),
+    }),
     executor,
     introspector,
     ddl,
     targetSchema,
     migrationsDir,
     lockPath,
-    excludeTables: config.excludeTables,
+    excludeTables: ownership(config),
+    project: config.project,
+    lockKey: config.project ? `tgm:${config.project.id}` : undefined,
     allowDropTables: config.allowDropTables,
     ...(options.confirm != null ? { confirm: options.confirm } : {}),
     ...(options.onProgress != null ? { onProgress: options.onProgress } : {}),

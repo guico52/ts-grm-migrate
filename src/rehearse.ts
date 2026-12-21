@@ -7,6 +7,7 @@ import { ancestry, dependencyGraph } from './dependencies.js';
 import { diagnostic } from './diagnostics/error.js';
 import { withDraftFiles } from './drafts.js';
 import { quoteMysqlIdentifier } from './mysql/sql.js';
+import { ownership } from './ownership.js';
 import { assertQuery } from './policy.js';
 import { replayTarget } from './replay.js';
 import { sqlTokens } from './schema/checks.js';
@@ -76,7 +77,7 @@ export async function rehearse(
           replayRequirements.delete(executor);
           const counts = async () => {
             const { tables } = await runtime.introspector.introspect({
-              excludeTables: [DEFAULT_HISTORY_TABLE, ...(config.excludeTables ?? [])],
+              excludeTables: [DEFAULT_HISTORY_TABLE, ...(ownership(config) ?? [])],
             });
             const result = new Map<string, string>();
             for (const t of tables) {

@@ -70,6 +70,7 @@ export function validateSeedConfig(value: unknown): asserts value is SeedConfig 
 
 import type { WriteGuards } from './write-policy.js';
 export interface MigrateConfig extends WriteGuards {
+  readonly project?: import('./ownership.js').ProjectScope;
   readonly tenants?: Readonly<Record<string, { database: DatabaseConfig; schema?: string }>>;
   readonly deploymentPolicy?: (
     input: Readonly<{

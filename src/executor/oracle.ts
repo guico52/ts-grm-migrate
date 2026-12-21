@@ -63,11 +63,16 @@ export class OracleSqlExecutor implements SqlExecutor {
       throw diagnostic('executor_oracle_1', asError(e));
     }
   }
-  async acquireMigrationLock(_key: string): Promise<() => Promise<void>> {
+  async acquireMigrationLock(key: string): Promise<() => Promise<void>> {
     if (this.locked) throw diagnostic('executor_oracle_2');
     // 使用确定的数字 ID，避免 ALLOCATE_UNIQUE 的隐式提交和额外的 catalog 写入。
     const id =
-      createHash('sha256').update(`ts-grm:${this.schema}`).digest().readUInt32BE(0) % 1073741824;
+      createHash('sha256')
+        .update(
+          key.startsWith('tgm:') ? JSON.stringify([this.schema, key]) : `ts-grm:${this.schema}`,
+        )
+        .digest()
+        .readUInt32BE(0) % 1073741824;
     await this.query(`declare result integer; begin result := dbms_lock.request(${id}, 6, ${this.lockTimeout}, false);
       if result <> 0 then raise_application_error(-20001, 'Migration lock failed: ' || result); end if; end;`);
     this.locked = true;

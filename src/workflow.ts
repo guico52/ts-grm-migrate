@@ -16,6 +16,7 @@ import { stateSnapshot } from './graph-snapshot.js';
 import { acquireProcessLock } from './lock.js';
 import { assertFiles, manifest, manifestPath, matchManifest, writeManifest } from './manifest.js';
 import { nextMigrationId, toSqlFile } from './migrator.js';
+import { historyName, ownership } from './ownership.js';
 import { assessImpact, inspectRisks, planRisks } from './planner.js';
 import { pull } from './pull.js';
 import { renameSchema } from './rename.js';
@@ -35,12 +36,16 @@ import { checksumOf, DEFAULT_HISTORY_TABLE, FileMigrationStore } from './store.j
 import { createTableMatcher } from './table-filter.js';
 
 export function managed(schema: Schema, config: MigrateConfig): Schema {
-  const excluded = createTableMatcher(config.excludeTables);
+  const excluded = createTableMatcher(ownership(config));
   const tables = schema.tables.filter((t) => !excluded(t.name));
   for (const t of tables) {
     if (t.name === DEFAULT_HISTORY_TABLE) throw diagnostic('flow_workflow_1');
     for (const c of t.constraints)
-      if (c.kind === 'FOREIGN_KEY' && excluded(c.referencedTable))
+      if (
+        c.kind === 'FOREIGN_KEY' &&
+        excluded(c.referencedTable) &&
+        !config.project?.references?.includes(c.referencedTable)
+      )
         throw diagnostic('flow_workflow_2', t.name, c.referencedTable);
   }
   return { tables };
@@ -52,7 +57,7 @@ export async function actual(
 ) {
   return runtime.introspector.introspect({
     onExcludedReference,
-    excludeTables: [...(config.excludeTables ?? []), DEFAULT_HISTORY_TABLE],
+    excludeTables: [...(ownership(config) ?? []), historyName(config)],
   });
 }
 
@@ -271,6 +276,7 @@ export async function workflow(
     if (command === 'bundle') {
       if (
         config.deploymentPolicy ||
+        config.project !== undefined ||
         config.auditSink !== undefined ||
         config.signedApproval !== undefined ||
         config.writePolicy !== undefined ||
@@ -345,7 +351,7 @@ export async function workflow(
     }
     const head = files.at(-1);
     const last = head && points.get(head.id);
-    const excluded = createTableMatcher(config.excludeTables);
+    const excluded = createTableMatcher(ownership(config));
     const inbound = new Map<string, string>();
     const remember = (table: string, target: string) => {
       inbound.set(target, table);

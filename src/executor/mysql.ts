@@ -92,7 +92,7 @@ export class MysqlSqlExecutor implements SqlExecutor {
     });
   }
 
-  async acquireMigrationLock(_key: string): Promise<() => Promise<void>> {
+  async acquireMigrationLock(key: string): Promise<() => Promise<void>> {
     if (this._locked) throw diagnostic('executor_mysql_2');
     const connection = await this._pool.getConnection();
     let name: string;
@@ -102,7 +102,10 @@ export class MysqlSqlExecutor implements SqlExecutor {
       const db = (result as Array<{ db: string | null }>)[0]?.db;
       if (!db) throw diagnostic('executor_mysql_3');
       // 锁的标识是数据库，而不是本机路径。
-      name = `tgm:${createHash('sha256').update(db).digest('hex').slice(0, 60)}`;
+      name = `tgm:${createHash('sha256')
+        .update(key.startsWith('tgm:') ? JSON.stringify([db, key]) : db)
+        .digest('hex')
+        .slice(0, 60)}`;
       const [rows] = await connection.query(
         `select get_lock('${name}', ${this._lockTimeout}) as acquired`,
       );

@@ -12,6 +12,7 @@ import { isConfirmedRollback, type SqlExecutor } from './executor.js';
 import type { Introspector } from './introspector.js';
 import { acquireProcessLock, waitForLock } from './lock.js';
 import { assertFiles } from './manifest.js';
+import { checkOwnership, type ProjectScope } from './ownership.js';
 import { assertQuery, checkPhases, filePolicy } from './policy.js';
 /**
  * Migrator —— 迁移应用器：文件扫描 → 与历史比对 → 按序执行 → 记录。
@@ -55,6 +56,7 @@ import {
   type WriteOperation,
 } from './write-policy.js';
 export interface MigratorOptions extends WriteGuards {
+  readonly project?: ProjectScope;
   readonly checkApproval?: (
     files: readonly MigrationFile[],
     applied: readonly string[],
@@ -259,6 +261,7 @@ export class Migrator {
         options,
         dependencyGraph(files).parents,
       );
+      if (!options.preview) await this._checkProject(plan.scripts);
       if (!options.preview) for (const script of plan.scripts) await this._applyOne(script, true);
       return plan;
     });
@@ -288,6 +291,7 @@ export class Migrator {
             throw diagnostic('data_changed');
           jobs.set(required.id, required.digest);
         }
+        await this._checkProject(pending);
         const policy = this._options.deploymentPolicy;
         if (policy) {
           const { reviewFile } = await import('./review.js');
@@ -646,6 +650,17 @@ export class Migrator {
     return result;
   }
 
+  private async _checkProject(files: readonly MigrationFile[]) {
+    const { project, ddl, introspector, excludeTables, schema } = this._options;
+    if (!project || !files.length) return;
+    const inbound = new Set<string>();
+    await introspector.introspect({
+      excludeTables,
+      onExcludedReference: (_, name) => inbound.add(name),
+    });
+    for (const file of files) checkOwnership(project, file.sql, ddl.dialect, schema, inbound);
+  }
+
   private async _applyOne(file: MigrationFile, reverse = false): Promise<void> {
     // 持久化的标记能挺过进程退出、连接丢失和 DDL 隐式提交。
     // failed 同时表示未完成的尝试：只有 resolve 能解除阻塞。
@@ -757,7 +772,11 @@ export class Migrator {
     for (const table of [...actual.tables, ...target.tables]) {
       if (excluded(table.name) || table.name === historyTable) continue;
       for (const c of table.constraints) {
-        if (c.kind === 'FOREIGN_KEY' && excluded(c.referencedTable))
+        if (
+          c.kind === 'FOREIGN_KEY' &&
+          excluded(c.referencedTable) &&
+          !this._options.project?.references?.includes(c.referencedTable)
+        )
           throw diagnostic('exclude_reference', table.name, c.referencedTable);
       }
     }

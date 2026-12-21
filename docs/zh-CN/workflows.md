@@ -262,3 +262,5 @@ SQL 审查的 `levels` 与 `statements` 逐项对应。SAFE 表示识别出的�
 - prepare 调度隔离生成任务，提供制品目录 directory 和独立批准的 digest。只有确认无变化时返回 null。生成任务自行报告的摘要不能作为授权。
 - commit 只接收已核验的 ID 和文件内容。将 migration.sql、snapshot.json、source.json 写入此 ID 的 .tgm 目录，仅在预期源提交上追加。成功返回提交 SHA，基线过期返回 null。禁止强推。队列默认最多重新计算三次。
 - build 对实际提交执行 central-check 后再构建。排除机器人自身的递归触发，即使机器人提交不产生新 push 事件也直接调度构建。
+
+共享库中为每个项目设置独立 migrationsDir、schema（适用时）及 `project: {id:'orders', owned:['ORDERS'], references:['AUTHOR']}`。只管理 owned 中的物理表，references 只用于外键，其他表默认忽略。项目历史为 _migrations_orders。服务端锁按项目区分，SQLite 保持整库互斥。部署和回退会拒绝直接跨界 DDL，复杂手写 SQL 和回填脚本仍须由数据库最小权限约束。跨项目外键要求先部署被引用项目，独立空库验证也需预置依赖。

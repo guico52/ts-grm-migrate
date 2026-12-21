@@ -52,10 +52,12 @@ export class SqlServerSqlExecutor implements SqlExecutor {
     }
   }
 
-  async acquireMigrationLock(_key: string): Promise<() => Promise<void>> {
+  async acquireMigrationLock(key: string): Promise<() => Promise<void>> {
     if (this._lockHeld) throw diagnostic('executor_sqlserver_3');
     // app lock 的作用域是数据库；用 schema 而不是本地文件路径标识资源。
-    const name = `ts-grm:${createHash('sha256').update(this._schema).digest('hex')}`;
+    const name = `ts-grm:${createHash('sha256')
+      .update(key.startsWith('tgm:') ? JSON.stringify([this._schema, key]) : this._schema)
+      .digest('hex')}`;
     const { rows } = await this.query(
       `declare @r int;
       exec @r = sys.sp_getapplock @Resource=@p1, @LockMode='Exclusive', @LockOwner='Session', @LockTimeout=@p2;

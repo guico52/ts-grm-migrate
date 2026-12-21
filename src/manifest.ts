@@ -38,6 +38,7 @@ export function manifest(
   const linear = state.applied.every((f, i) => files[i]?.id === f.id);
   const dialect = config.dialect ?? 'postgres';
   const scope = [
+    ...(config.project ? [config.project] : []),
     config.schema ?? (dialect === 'oracle' ? config.database.user?.toUpperCase() : null),
     (config.excludeTables ?? []).map((p) => (typeof p === 'string' ? p : [p.source, p.flags])),
   ];
