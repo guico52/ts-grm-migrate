@@ -15,7 +15,7 @@ export type KeyBatch = (
   connection: SqlQueryable,
   key: CursorKey | null,
 ) => Promise<CursorKey | null>;
-function validateKey(key: CursorKey, previous: CursorKey | null) {
+function validateKey(key: CursorKey, previous: CursorKey | null, custom = false) {
   if (
     !Array.isArray(key) ||
     !key.length ||
@@ -27,9 +27,14 @@ function validateKey(key: CursorKey, previous: CursorKey | null) {
   if (previous.length !== key.length || key.some((v, i) => typeof v !== typeof previous[i]))
     throw diagnostic('data_invalid');
   const i = key.findIndex((v, i) => v !== previous[i]);
-  if (i < 0 || key[i]! <= previous[i]!) throw diagnostic('data_invalid');
+  if (i < 0 || (!custom && key[i]! <= previous[i]!)) throw diagnostic('data_invalid');
 }
 export interface DataJob {
+  control?: 'pause' | 'resume' | 'cancel';
+  signal?: AbortSignal;
+  ordered?: (db: SqlQueryable, previous: CursorKey, next: CursorKey) => Promise<boolean>;
+  verify?: (db: SqlQueryable) => Promise<boolean>;
+  delay?: (durationMs: number, batches: number) => number;
   delayMs?: number;
   keyed?: boolean;
   id: string;
@@ -183,7 +188,11 @@ export async function runBatches(
   let key: CursorKey | null = null;
   const keyed = job.keyed;
   const keyColumn = keyed ? ',position_key' : '';
-  while (!done && batches < limit) {
+  let stopped: 'paused' | 'cancelled' | undefined;
+  if (job.control !== undefined && !['pause', 'resume', 'cancel'].includes(job.control))
+    throw diagnostic('data_invalid');
+  while (!done && batches < limit && !stopped) {
+    const started = performance.now();
     const work = async (tx: SqlQueryable) => {
       const { rows } = await tx.query(
         `select job_id, digest, position_value, finished${keyColumn} from tgm_progress where job_id=${param(1)}`,
@@ -194,7 +203,7 @@ export async function runBatches(
         if (
           rows.length !== 1 ||
           (row.job_id ?? row.JOB_ID) !== id ||
-          ![0, 1].includes(Number(row.finished ?? row.FINISHED))
+          ![0, 1, 2, 3].includes(Number(row.finished ?? row.FINISHED))
         )
           throw diagnostic('data_invalid');
         if ((row.digest ?? row.DIGEST) !== digest) throw diagnostic('data_changed');
@@ -211,15 +220,39 @@ export async function runBatches(
           return;
         }
       }
+      const state = Number(row?.finished ?? row?.FINISHED ?? 0);
+      if (
+        state === 3 ||
+        job.control === 'cancel' ||
+        job.control === 'pause' ||
+        (state === 2 && job.control !== 'resume') ||
+        job.signal?.aborted
+      ) {
+        stopped = state === 3 || job.control === 'cancel' ? 'cancelled' : 'paused';
+        const status = stopped === 'paused' ? 2 : 3;
+        if (row)
+          await tx.query(`update tgm_progress set finished=${status} where job_id=${param(1)}`, [
+            id,
+          ]);
+        else
+          await tx.query(
+            `insert into tgm_progress(job_id,digest,position_value,finished) values(${param(1)},${param(2)},0,${status})`,
+            [id, digest],
+          );
+        return;
+      }
       const nextKey = keyed ? await (batch as unknown as KeyBatch)(tx, key) : null;
       if (nextKey !== null) {
-        validateKey(nextKey, key);
+        validateKey(nextKey, key, !!job.ordered);
+        if (key && job.ordered && (await job.ordered(tx, key, nextKey)) !== true)
+          throw diagnostic('data_invalid');
         key = nextKey;
       }
       const next = keyed ? (nextKey === null ? null : cursor + 1) : await batch(tx, cursor);
       if (next !== null && (!Number.isSafeInteger(next) || next <= cursor))
         throw diagnostic('data_invalid');
       done = next === null;
+      if (done && job.verify && (await job.verify(tx)) !== true) throw diagnostic('data_invalid');
       cursor = next ?? cursor;
       const values = [
         digest,
@@ -241,7 +274,11 @@ export async function runBatches(
       else if (dialect === 'mysql' || dialect === 'oracle') throw diagnostic('data_invalid');
       else await db.executeStatements([], work);
       if (metrics) metrics.batches = batches;
-      if (!done && batches < limit && job.delayMs) await wait(job.delayMs);
+      if (!done && !stopped && batches < limit) {
+        const ms = job.delay?.(performance.now() - started, batches) ?? job.delayMs ?? 0;
+        if (!Number.isFinite(ms) || ms < 0 || ms > 60000) throw diagnostic('data_invalid');
+        if (ms) await wait(ms);
+      }
     } catch (error) {
       if (
         error instanceof Error &&
@@ -253,5 +290,69 @@ export async function runBatches(
       throw error;
     }
   }
-  return { id, digest, batches, cursor, done };
+  return { id, digest, batches, cursor, done, ...(stopped ? { state: stopped } : {}) };
+}
+
+const states = ['running', 'completed', 'paused', 'cancelled'] as const;
+export async function dataStatus(
+  db: SqlQueryable,
+  dialect: DialectName,
+  id: string,
+  total?: number,
+) {
+  const { rows } = await db.query(
+    `select job_id,digest,position_value,finished from tgm_progress where job_id=${parameter(dialect, 1)}`,
+    [id],
+  );
+  if (!rows.length) return { state: 'pending' as const, cursor: 0 };
+  const row = rows[0]!;
+  const state = states[Number(row.finished ?? row.FINISHED)],
+    cursor = Number(row.position_value ?? row.POSITION_VALUE);
+  if (
+    !state ||
+    rows.length !== 1 ||
+    (row.job_id ?? row.JOB_ID) !== id ||
+    !Number.isSafeInteger(cursor) ||
+    cursor < 0
+  )
+    throw diagnostic('data_invalid');
+  return {
+    state,
+    cursor,
+    digest: String(row.digest ?? row.DIGEST),
+    fraction:
+      state === 'completed' ? 1 : total && total > 0 ? Math.min(cursor / total, 1) : undefined,
+  };
+}
+
+/** Use distinct job IDs and independent connections for non-overlapping ranges. */
+export async function runShards(
+  shards: readonly { job: DataJob; migrator: import('./migrator.js').Migrator }[],
+  concurrency: number,
+  verify: () => Promise<boolean>,
+) {
+  if (
+    !Number.isInteger(concurrency) ||
+    concurrency < 1 ||
+    concurrency > 32 ||
+    !shards.length ||
+    new Set(shards.map((s) => s.job.id)).size !== shards.length ||
+    new Set(shards.map((s) => s.migrator)).size !== shards.length
+  )
+    throw diagnostic('data_invalid');
+  let index = 0;
+  const results = new Array<Awaited<ReturnType<import('./migrator.js').Migrator['data']>>>(
+    shards.length,
+  );
+  const workers = await Promise.allSettled(
+    Array.from({ length: Math.min(concurrency, shards.length) }, async () => {
+      while (index < shards.length) {
+        const i = index++,
+          shard = shards[i]!;
+        results[i] = await shard.migrator.data(shard.job);
+      }
+    }),
+  );
+  for (const w of workers) if (w.status === 'rejected') throw w.reason;
+  return { results, verified: results.every((r) => r.done) && (await verify()) === true };
 }

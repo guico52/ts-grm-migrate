@@ -29,6 +29,7 @@ export type {
 // ---- 配置与运行时（CLI 与程序化调用共用同一条组装链）--------------------
 export { CONFIG_FILENAMES, defineConfig, loadConfig } from './config.js';
 export type { CursorKey, DataBatch, DataJob, KeyBatch } from './data.js';
+export { dataStatus, runShards } from './data.js';
 export { MysqlDdlGenerator } from './ddl/mysql.js';
 export { OracleDdlGenerator } from './ddl/oracle.js';
 export { PostgresDdlGenerator } from './ddl/postgres.js';
@@ -64,6 +65,7 @@ export { SqliteSqlExecutor } from './executor/sqlite.js';
 export type { SqlServerRequestLike, SqlServerSession } from './executor/sqlserver.js';
 export { SqlServerSqlExecutor } from './executor/sqlserver.js';
 export type { SqlExecutor } from './executor.js';
+export { historicalSchema } from './historical.js';
 export { MysqlIntrospector } from './introspector/mysql.js';
 export { OracleIntrospector } from './introspector/oracle.js';
 export type { PostgresIntrospectorOptions } from './introspector/postgres.js';

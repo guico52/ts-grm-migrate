@@ -1206,3 +1206,53 @@ it('rebuilds a disposable development model and reconciles a pulled history with
   expect(await cli('reconcile')).toMatchObject({ ok: false, requiresReview: true, pending: ['z'] });
   expect(db.prepare('select LOCAL_ONLY from AUTHOR').get()).toEqual({ LOCAL_ONLY: 'keep' });
 });
+
+it('reads historical fields after model changes and persists backfill controls across runtimes', async () => {
+  const { createRuntime, dataStatus, historicalSchema, runShards } = await import('../src/index');
+  const settings = JSON.parse((await readFile(config, 'utf8')).slice('export default '.length));
+  const { migrationId } = await cli('generate', '-n', 'old');
+  await cli('deploy');
+  db.exec(
+    "insert into AUTHOR(ID,NAME) values(1,'kept'); create table tgm_progress(job_id text primary key,digest text,position_value integer,finished integer)",
+  );
+  const historical = await historicalSchema(dir, 'sqlite', migrationId);
+  expect(historical.declaration).toContain('"AUTHOR"');
+  const open = () => createRuntime({ ...settings, models: ['./removed.ts'] }, process.cwd());
+  const job = {
+    id: 'fill',
+    digest: 'a'.repeat(64),
+    limit: 3,
+    batch: async (_: unknown, n: number) => (n === 2 ? null : n + 1),
+  };
+  const first = await open();
+  try {
+    const past = historical.connect(first.executor);
+    expect(await past.select('AUTHOR', ['NAME'], { ID: 1 })).toEqual([{ NAME: 'kept' }]);
+    await expect(past.select('AUTHOR', ['NEW'], { ID: 1 })).rejects.toThrow();
+    await first.migrator.data({ ...job, limit: 1 });
+    await first.migrator.data({ ...job, control: 'pause' });
+  } finally {
+    await first.close();
+  }
+  const second = await open();
+  try {
+    expect(await dataStatus(second.executor, 'sqlite', 'fill', 2)).toMatchObject({
+      state: 'paused',
+      fraction: 0.5,
+    });
+    expect(await second.migrator.data(job)).toMatchObject({ state: 'paused' });
+    await expect(
+      second.migrator.data({ ...job, control: 'resume', verify: async () => false }),
+    ).rejects.toThrow();
+    expect((await second.migrator.data({ ...job, control: 'resume' })).done).toBe(true);
+    await second.migrator.data({ ...job, id: 'cancel', control: 'cancel' });
+    expect((await second.migrator.data({ ...job, id: 'cancel', control: 'resume' })).state).toBe(
+      'cancelled',
+    );
+    const part = { migrator: second.migrator, job };
+    expect((await runShards([part], 1, async () => false)).verified).toBe(false);
+    await expect(runShards([part, part], 2, async () => true)).rejects.toThrow();
+  } finally {
+    await second.close();
+  }
+});

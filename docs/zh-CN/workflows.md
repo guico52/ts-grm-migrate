@@ -264,3 +264,7 @@ SQL 审查的 `levels` 与 `statements` 逐项对应。SAFE 表示识别出的�
 - build 对实际提交执行 central-check 后再构建。排除机器人自身的递归触发，即使机器人提交不产生新 push 事件也直接调度构建。
 
 共享库中为每个项目设置独立 migrationsDir、schema（适用时）及 `project: {id:'orders', owned:['ORDERS'], references:['AUTHOR']}`。只管理 owned 中的物理表，references 只用于外键，其他表默认忽略。项目历史为 _migrations_orders。服务端锁按项目区分，SQLite 保持整库互斥。部署和回退会拒绝直接跨界 DDL，复杂手写 SQL 和回填脚本仍须由数据库最小权限约束。跨项目外键要求先部署被引用项目，独立空库验证也需预置依赖。
+
+历史任务用 `await historicalSchema(dir, dialect, id)` 加载指定快照，declaration 可写入类型文件，connect(tx).select(table, columns, where) 仅接受历史字段，并绑定筛选参数。无需导入现有模型。
+
+回填通过 migrator.data 的 control 传入 pause、resume 或 cancel，取消后同一 ID 不可恢复。signal 可在批次边界暂停。用 dataStatus(db, dialect, id, total) 查询进度，total 与游标必须使用同一单位。delay 根据批耗时返回 0 到 60000 毫秒，ordered 可通过数据库比较复合游标，verify 在完成事务内检查漏行。runShards 适合独立连接、独立锁和互不重叠的分区，必须检查返回的 verified 并在切换写入前再次核对并发写入。
