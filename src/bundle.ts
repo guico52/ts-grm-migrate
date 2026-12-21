@@ -130,11 +130,18 @@ export async function buildBundle(
   return { digest: plan.digest, bundleDigest: checksumOf(JSON.stringify(checks)) };
 }
 
-export async function deployBundle(dir: string, database: DatabaseConfig, approval?: string) {
+export async function deployBundle(
+  dir: string,
+  database: DatabaseConfig,
+  approval?: string,
+  guards: import('./write-policy.js').WriteGuards = {},
+) {
   const { model, dialect, schema, excludeTables } = JSON.parse(
     await readFile(path.join(dir, 'target.json'), 'utf8'),
   );
   const config: MigrateConfig = {
+    writePolicy: guards.writePolicy,
+    verifyTarget: guards.verifyTarget,
     models: [],
     database,
     dialect,
@@ -151,6 +158,7 @@ export async function deployBundle(dir: string, database: DatabaseConfig, approv
   );
   const runtime = await createRuntime(config, dir, {
     metrics: observer.metrics,
+    source: 'bundle',
     frozenTarget: model,
   });
   try {

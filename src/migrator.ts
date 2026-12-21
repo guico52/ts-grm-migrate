@@ -47,7 +47,18 @@ import { createTableMatcher, type TablePattern } from './table-filter.js';
 export type { SqlExecutor } from './executor.js';
 export type { MigrationFile } from './store.js';
 
-export interface MigratorOptions {
+import {
+  authorizeWrite,
+  verifyDatabase,
+  type WriteContext,
+  type WriteGuards,
+  type WriteOperation,
+} from './write-policy.js';
+export interface MigratorOptions extends WriteGuards {
+  readonly source?: WriteContext['source'];
+  readonly tenant?: string;
+  readonly schema?: string;
+  readonly readOnly?: boolean;
   readonly deploymentPolicy?: import('./config.js').MigrateConfig['deploymentPolicy'];
   readonly excludeTables?: ReadonlyArray<TablePattern>;
   /** 默认 false，自动 DDL 跳过删表；仅 true 开启，不影响严格结构检查和已有 SQL。 */
@@ -164,7 +175,7 @@ export class Migrator {
 
   /** 首次接管：生成可重建现状的迁移，仅记录已应用，不执行业务 DDL。 */
   async baseline(options: { readonly name?: string } = {}): Promise<BaselineResult> {
-    return await this._withLocks(false, async () => {
+    return await this._withLocks('baseline', false, async () => {
       if ((await this._options.files.listFiles()).length) throw diagnostic('baseline_history');
       const { diff, from } = await this._diffAgainstDatabase();
       if (diff.changes.length)
@@ -207,8 +218,9 @@ export class Migrator {
     });
   }
 
-  async data(job: DataJob) {
-    return this._withLocks(false, async () => {
+  async data(input: DataJob | (() => Promise<DataJob>)) {
+    return this._withLocks('data', false, async () => {
+      const job = typeof input === 'function' ? await input() : input;
       const { files, pending } = await this._validatedHistory();
       // A declared job may run only at its expansion/contract boundary.
       const needs = files.filter((file) => {
@@ -228,7 +240,8 @@ export class Migrator {
     });
   }
   async rollback(options: RollbackOptions) {
-    return this._withLocks(false, async () => {
+    options = { ...options };
+    return this._withLocks(options.preview ? undefined : 'rollback', false, async () => {
       const { files, applied } = await this._validatedHistory();
 
       const plan = await rollbackPlan(
@@ -254,7 +267,7 @@ export class Migrator {
       ids: readonly string[],
     ) => Promise<void>,
   ): Promise<DeployResult> {
-    return await this._withLocks(!preflight, async () => {
+    return await this._withLocks('deploy', !preflight, async () => {
       const { files, pending, applied } = await this._validatedHistory();
       if (dependencyGraph(files).heads.length > 1) throw diagnostic('dag_invalid');
 
@@ -321,31 +334,36 @@ export class Migrator {
     readonly name?: string;
     readonly createOnly?: boolean;
   }): Promise<DevResult> {
-    return await this._withLocks(!options.createOnly, async () => {
-      const { files: existing, pending } = await this._validatedHistory();
-      if (pending.length > 0) {
-        throw diagnostic('migrator_1', pending.map((f) => f.id).join(', '));
-      }
-      const { diff, rawDiff, from, to } = await this._diffAgainstDatabase('generate');
-      if (diff.changes.length === 0) {
-        return {
-          diff,
-          migrationId: undefined,
-          applied: false,
-          drift: describeDiff(rawDiff, this._options.driftLanguage),
-        };
-      }
-      const sql = toSqlFile(this._options.ddl.statements(diff, { from, to }));
-      this._warnDataConditions(diff);
-      if (!options.createOnly) await this._confirmIfNeeded(diff);
-      const id = nextMigrationId(existing, options.name ?? '');
-      const file: MigrationFile = { id, sql, checksum: checksumOf(sql), sortKey: id };
+    options = { ...options };
+    return await this._withLocks(
+      options.createOnly ? undefined : 'dev',
+      !options.createOnly,
+      async () => {
+        const { files: existing, pending } = await this._validatedHistory();
+        if (pending.length > 0) {
+          throw diagnostic('migrator_1', pending.map((f) => f.id).join(', '));
+        }
+        const { diff, rawDiff, from, to } = await this._diffAgainstDatabase('generate');
+        if (diff.changes.length === 0) {
+          return {
+            diff,
+            migrationId: undefined,
+            applied: false,
+            drift: describeDiff(rawDiff, this._options.driftLanguage),
+          };
+        }
+        const sql = toSqlFile(this._options.ddl.statements(diff, { from, to }));
+        this._warnDataConditions(diff);
+        if (!options.createOnly) await this._confirmIfNeeded(diff);
+        const id = nextMigrationId(existing, options.name ?? '');
+        const file: MigrationFile = { id, sql, checksum: checksumOf(sql), sortKey: id };
 
-      await this._options.files.write(file);
-      if (options.createOnly) return { diff, migrationId: id, applied: false, drift: [] };
-      await this._applyOne(file);
-      return { diff, migrationId: id, applied: true, drift: await this._describeDrift() };
-    });
+        await this._options.files.write(file);
+        if (options.createOnly) return { diff, migrationId: id, applied: false, drift: [] };
+        await this._applyOne(file);
+        return { diff, migrationId: id, applied: true, drift: await this._describeDrift() };
+      },
+    );
   }
 
   /**
@@ -355,7 +373,8 @@ export class Migrator {
    * `dryRun` 只返回将要执行的 SQL，不修改数据库。
    */
   async push(options: { readonly dryRun?: boolean } = {}): Promise<PushResult> {
-    return await this._withLocks(false, async () => {
+    options = { ...options };
+    return await this._withLocks(options.dryRun ? undefined : 'push', false, async () => {
       const { pending } = await this._validatedHistory();
       if (pending.length) throw diagnostic('migrator_1', pending.map((f) => f.id).join(', '));
       const { diff, rawDiff, from, to } = await this._diffAgainstDatabase('generate');
@@ -416,7 +435,7 @@ export class Migrator {
    * 会一直拒绝，而使用者只能去手工改数据库表。
    */
   async resolve(options: ResolveOptions): Promise<void> {
-    return await this._withLocks(true, async () => {
+    return await this._withLocks('resolve', true, async () => {
       const files = await this._options.files.listFiles();
       const file = files.find((f) => f.id === options.migration);
       if (file == null) {
@@ -536,7 +555,21 @@ export class Migrator {
   }
 
   /** 包一层进程锁 + 数据库锁 */
-  private async _withLocks<T>(ensureHistory: boolean, fn: () => Promise<T>): Promise<T> {
+  private async _withLocks<T>(
+    operation: WriteOperation | undefined,
+    ensureHistory: boolean,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    if (operation) {
+      if (this._options.readOnly) throw diagnostic('policy_denied');
+      await authorizeWrite(this._options, {
+        operation,
+        source: this._options.source ?? 'sdk',
+        tenant: this._options.tenant,
+        schema: this._options.schema,
+        dialect: this._options.ddl.dialect,
+      });
+    }
     const timed = async <T>(acquire: () => Promise<T>) => {
       const start = performance.now();
       try {
@@ -556,6 +589,7 @@ export class Migrator {
       const key = this._options.lockKey ?? 'ts-grm-migrate';
       releaseDbLock = await timed(() => this._options.executor.acquireMigrationLock(key));
       this._options.onProgress?.({ kind: 'database-lock', key });
+      if (operation) await verifyDatabase(this._options.verifyTarget, this._options.executor);
       if (ensureHistory) await this._options.history.ensureTable();
       result = await fn();
     } catch (error) {

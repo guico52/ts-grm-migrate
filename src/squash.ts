@@ -193,7 +193,7 @@ export async function transition(
     const runtime = await createRuntime(
       { ...config, migrationsDir, lockPath: path.join(migrationsDir, '.lock') },
       cwd,
-      { readOnly: preview },
+      { source: 'transition', readOnly: preview },
     );
     try {
       const check = (n: number) => {

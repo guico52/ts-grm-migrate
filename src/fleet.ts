@@ -69,6 +69,8 @@ export async function fleet(
       const observer = telemetry(cwd);
       if (plan) result.metrics = observer.metrics;
       const runtime = await createRuntime(target, cwd, {
+        source: 'fleet',
+        tenant: name,
         metrics: observer.metrics,
         readOnly: !write,
       });

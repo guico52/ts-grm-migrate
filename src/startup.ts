@@ -32,6 +32,7 @@ export async function migrateOnStart(
   const committed: string[] = [];
   let current: string | undefined;
   const runtime = await createRuntime(config, cwd, {
+    source: 'startup',
     metrics: observer.metrics,
     onProgress(event) {
       if (event.kind === 'migration-start') current = event.id;

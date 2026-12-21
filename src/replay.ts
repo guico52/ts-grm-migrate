@@ -31,7 +31,11 @@ export async function replayTarget<T>(
   const dialect = config.dialect ?? 'postgres';
   const open = async (fresh: MigrateConfig) => {
     const dataRequirements = new Set<string>();
-    const runtime = await createRuntime(fresh, cwd);
+    // Disposable replay has no production identity and cannot use production permissions.
+    const runtime = await createRuntime(
+      { ...fresh, writePolicy: undefined, verifyTarget: undefined },
+      cwd,
+    );
     try {
       const schema = await runtime.introspector.introspect();
       if (schema.tables.length) throw diagnostic('flow_replay_1');
@@ -104,7 +108,10 @@ export async function replayTarget<T>(
       const schema = config.schema ?? config.database.user?.toUpperCase();
       if (!schema || !/^[A-Z][A-Z0-9_]{0,29}$/.test(schema) || ['SYS', 'SYSTEM'].includes(schema))
         throw diagnostic('flow_replay_7');
-      const db = await createRuntime({ ...fresh, schema: 'SYSTEM' }, cwd);
+      const db = await createRuntime(
+        { ...fresh, writePolicy: undefined, verifyTarget: undefined, schema: 'SYSTEM' },
+        cwd,
+      );
       try {
         await db.executor.query(
           `create user "${schema}" identified by "${password}" quota unlimited on users`,

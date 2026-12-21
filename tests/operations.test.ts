@@ -835,3 +835,75 @@ it('rehearses data preservation and assertions without touching the configured d
   expect((await run()).ok).toBe(false);
   expect(db.prepare("select name from sqlite_master where type='table'").all()).toEqual([]);
 });
+
+it('denies every CLI write path before importing jobs or changing history, but permits previews', async () => {
+  const original = await readFile(config, 'utf8');
+  await writeFile(
+    config,
+    `${original.replace('export default ', 'export default {seed:{command:"never-run"},writePolicy:()=>{throw Error("private")},...')}}`,
+  );
+  for (const args of [
+    ['deploy'],
+    ['push', '--force'],
+    ['dev', '--force'],
+    ['resolve', '--applied', '001'],
+    ['baseline'],
+    ['data'],
+    ['seed'],
+    ['rollback', '--steps', '1', '--digest', 'a'.repeat(64)],
+  ]) {
+    const status = await cli(...args);
+    expect(status, args.join(' ')).toMatchObject({ ok: false, diagnostic: 'policy_denied' });
+    expect(JSON.stringify(status)).not.toContain('private');
+  }
+  expect((await cli('validate')).ok).toBe(true);
+  expect((await cli('push', '--dry-run')).ok).toBe(true);
+  expect((await cli('generate', '-n', 'base')).ok).toBe(true);
+  expect((await cli('verify', '--target', 'memory')).ok).toBe(true);
+  expect((await cli('bundle')).diagnostic).toBe('policy_denied');
+  expect(db.prepare("select name from sqlite_master where type='table'").all()).toEqual([]);
+});
+
+it('pins policy to the operation and verifies identity before SDK and startup writes', async () => {
+  const { createRuntime, migrateOnStart, deployBundle } = await import('../src/index');
+  const settings = JSON.parse((await readFile(config, 'utf8')).slice('export default '.length));
+  const writePolicy = vi.fn(async () => false);
+  const runtime = await createRuntime({ ...settings, writePolicy }, process.cwd());
+  try {
+    await expect(runtime.migrator.deploy()).rejects.toMatchObject({ key: 'policy_denied' });
+    expect(writePolicy).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: 'deploy', source: 'sdk' }),
+    );
+    const opts = { dryRun: true };
+    const preview = runtime.migrator.push(opts);
+    opts.dryRun = false;
+    await preview;
+  } finally {
+    await runtime.close();
+  }
+  await expect(migrateOnStart({ config: { ...settings, writePolicy } })).rejects.toMatchObject({
+    key: 'policy_denied',
+  });
+  expect(writePolicy).toHaveBeenCalledWith(expect.objectContaining({ source: 'startup' }));
+  await writeFile(
+    path.join(root, 'target.json'),
+    JSON.stringify({ dialect: 'sqlite', model: { tables: [] } }),
+  );
+  await writeFile(path.join(root, 'checksums.json'), '{}');
+  await expect(
+    deployBundle(root, settings.database, undefined, { writePolicy }),
+  ).rejects.toMatchObject({ key: 'policy_denied' });
+  expect(writePolicy).toHaveBeenCalledWith(expect.objectContaining({ source: 'bundle' }));
+  const pinned = await createRuntime(
+    { ...settings, verifyTarget: async () => false },
+    process.cwd(),
+  );
+  try {
+    await expect(
+      pinned.migrator.resolve({ action: 'applied', migration: '001' }),
+    ).rejects.toMatchObject({ key: 'startup_target' });
+  } finally {
+    await pinned.close();
+  }
+  expect(db.prepare("select name from sqlite_master where type='table'").all()).toEqual([]);
+});

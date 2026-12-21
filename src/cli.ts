@@ -26,6 +26,7 @@ import type { Runtime } from './runtime.js';
 import { createRuntime } from './runtime.js';
 import { runSeed } from './seed.js';
 import { deploymentGuard, workflow, workflowCommands } from './workflow.js';
+import { authorizeWrite } from './write-policy.js';
 
 export type { ParsedArgs, RunOptions } from './cli/types.js';
 
@@ -384,6 +385,12 @@ async function execute(
       return 1;
     }
     if (detail) log(m.config(configFile));
+    await authorizeWrite(config, {
+      operation: 'seed',
+      source: 'cli',
+      dialect: config.dialect ?? 'postgres',
+      schema: config.schema,
+    });
     log(m.seedStarted);
     const code = await runSeed(config.seed, cwd, passthrough, !!report);
     report?.({ summary: { seedExitCode: code } });
@@ -404,6 +411,7 @@ async function execute(
   if (['deploy', 'rollback', 'data'].includes(command) && !flags.has('preview'))
     progress.metrics = observer.metrics;
   const runtime = await createRuntime(config, cwd, {
+    source: 'cli',
     metrics: observer.metrics,
     confirm:
       options.confirm ??
@@ -453,7 +461,7 @@ async function execute(
       }
       case 'data': {
         const summary = await observer.track('data', async () =>
-          runtime.migrator.data(await loadDataJob(cwd, flags)),
+          runtime.migrator.data(() => loadDataJob(cwd, flags)),
         );
         report?.({ summary });
         log(JSON.stringify(summary));

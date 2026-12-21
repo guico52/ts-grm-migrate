@@ -212,7 +212,12 @@ export async function workflow(
       return summary.manual ? 1 : 0;
     }
     if (command === 'bundle') {
-      if (config.deploymentPolicy) throw diagnostic('policy_denied');
+      if (
+        config.deploymentPolicy ||
+        config.writePolicy !== undefined ||
+        config.verifyTarget !== undefined
+      )
+        throw diagnostic('policy_denied');
       const out = flags.get('out');
       if (typeof out !== 'string' || !out.trim()) throw diagnostic('bundle_invalid');
       const key = flags.get('sign-key');

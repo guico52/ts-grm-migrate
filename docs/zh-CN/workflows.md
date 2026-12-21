@@ -221,3 +221,7 @@ await app.listen(3000);
 `tgm rehearse --target memory --through 001 --fixture seed.sql --assert check.sql --json` 先重放 001 及其祖先，导入脱敏样本，再部署剩余文件。SQLite 用 memory，服务端数据库用 docker 或 podman。演练从历史重建，不复制线上库。迁移、样本及断言只可使用可信 SQL。样本须填充至少一张受管表。断言用单条 SELECT 返回一行，ok 为 1，例如 `SELECT COUNT(*) AS ok FROM users WHERE id = 1 AND active = 1`。原表行数变化、结构漂移、历史回填未验证或断言失败均返回非零。待执行迁移需要的回填必须已有完成记录，演练不会代跑任务。
 
 SQL 审查的 `levels` 与 `statements` 逐项对应。SAFE 表示识别出的普通建表，LOW 包括简单插入，MEDIUM 包括普通索引，HIGH 包括带过滤的更新和唯一索引，CRITICAL 包括破坏性或无过滤变更，UNKNOWN 需要人工核查。词法分级不会豁免原有审核。仅 preflight 使用 PostgreSQL 和 MySQL 简单索引目标表的实时行数估算。达到百万行提升至 HIGH，PostgreSQL 12 及以上已知低于此规模的并发非唯一索引评为 LOW。升级分类器后须重新生成旧计划。
+
+### 限制数据库写入
+
+例如配置 `writePolicy: ({source, operation, tenant}) => source === 'startup' && operation === 'deploy'` 只放行启动部署。仅明确返回 true 才允许写入。其他来源有 cli、sdk、fleet、transition、bundle。操作包含 deploy、dev、push、data、rollback、baseline、resolve、seed。原有 deploymentPolicy 仍逐文件审查。配置中的 verifyTarget 在锁内初始化前核对身份。启用任一防护时须预建 Schema 和 SQLite 文件。外部 seed 无法复用受锁连接，启用 verifyTarget 时禁止执行。构建制品时拒绝丢弃回调，可信调用方可通过 deployBundle 第四个参数传入 writePolicy 与 verifyTarget。隔离重放不使用目标库防护。回调只管理迁移工具操作，原生连接和脚本权限仍需单独限制。

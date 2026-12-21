@@ -68,7 +68,8 @@ export function validateSeedConfig(value: unknown): asserts value is SeedConfig 
   }
 }
 
-export interface MigrateConfig {
+import type { WriteGuards } from './write-policy.js';
+export interface MigrateConfig extends WriteGuards {
   readonly tenants?: Readonly<Record<string, { database: DatabaseConfig; schema?: string }>>;
   readonly deploymentPolicy?: (
     input: Readonly<{
@@ -201,6 +202,8 @@ function validateConfig(value: unknown, file: string): MigrateConfig {
   if (config.language != null && config.language !== 'en' && config.language !== 'zh-CN') {
     throw diagnostic('config_6', file, String(config.language));
   }
+  for (const guard of [config.writePolicy, config.verifyTarget])
+    if (guard !== undefined && typeof guard !== 'function') throw diagnostic('policy_denied');
   if (config.deploymentPolicy !== undefined && typeof config.deploymentPolicy !== 'function')
     throw diagnostic('policy_denied');
   validateExcludeTables(config.excludeTables);

@@ -135,3 +135,4 @@ export {
   FileMigrationStore,
 } from './store.js';
 export type { TablePattern } from './table-filter.js';
+export type { WriteContext, WriteGuards, WriteOperation } from './write-policy.js';

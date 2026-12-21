@@ -69,6 +69,8 @@ export interface Runtime {
 }
 
 export interface RuntimeOptions {
+  readonly source?: import('./write-policy.js').WriteContext['source'];
+  readonly tenant?: string;
   readonly frozenTarget?: import('./schema/model.js').Schema;
   /** 只做检查：不初始化 schema，也不写 SQLite 数据库。 */
   readonly readOnly?: boolean;
@@ -115,16 +117,23 @@ export async function createRuntime(
     );
   }
 
+  const guarded = config.writePolicy !== undefined || config.verifyTarget !== undefined;
   const connection = await createConnection(
     dialect,
     config,
     cwd,
     options.readOnly ?? false,
-    options.existingSchema,
-    options.existingFile,
+    guarded || options.existingSchema,
+    guarded || options.existingFile,
   );
   try {
-    return await assembleRuntime(config, cwd, options, dialect, connection);
+    return await assembleRuntime(
+      config,
+      cwd,
+      guarded ? { ...options, existingSchema: true } : options,
+      dialect,
+      connection,
+    );
   } catch (e) {
     // 组装途中失败必须把连接关掉：close() 只挂在成功返回的 Runtime 上，
     // 若在这里漏掉，连接会一直留在数据库里 —— 反复调用会累积到打满连接，
@@ -300,6 +309,12 @@ async function assembleRuntime(
   const migrator = new Migrator({
     metrics: options.metrics,
     deploymentPolicy: config.deploymentPolicy,
+    writePolicy: config.writePolicy,
+    verifyTarget: config.verifyTarget,
+    source: options.source,
+    tenant: options.tenant,
+    schema: config.schema,
+    readOnly: options.readOnly,
     files: new FileMigrationStore(migrationsDir, dialect),
     history: new DatabaseMigrationHistoryStore({ executor, dialect, schema }),
     executor,
