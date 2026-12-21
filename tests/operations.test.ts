@@ -276,9 +276,13 @@ it('binds expansion, pinned batches and contract in order on a real database', a
   const code =
     "export default async(tx)=>{await tx.query('insert into items values(42)');return null}";
   await writeFile(script, code);
+  const lock = path.join(root, 'fixture.lock');
+  await writeFile(lock, 'pinned dependencies');
   const job = (...args: string[]) =>
-    cli('data', '--id', 'fill', '--script', script, '--lockfile', 'yarn.lock', ...args);
-  const { digest } = await job('--preview');
+    cli('data', '--id', 'fill', '--script', script, '--lockfile', lock, ...args);
+  const preview = await job('--preview');
+  expect(preview.ok).toBe(true);
+  const { digest } = preview;
   await writeFile(
     path.join(dir, '001.sql'),
     'create table items(n int);create table tgm_progress(job_id text primary key,digest text,position_value integer,finished integer);',
