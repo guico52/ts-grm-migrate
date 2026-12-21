@@ -68,6 +68,7 @@ export const workflowCommands = [
   'rehearse',
   'central',
   'central-check',
+  'central-history',
   'reverse',
   'review',
   'ci',
@@ -110,7 +111,8 @@ export async function workflow(
     preflight: [],
     sandbox: ['target', 'fixture', 'assert'],
     reconcile: [],
-    central: ['source', 'baseline', 'target', 'accept-risk', 'intents'],
+    'central-history': [],
+    central: ['app-version', 'artifact', 'source', 'baseline', 'target', 'accept-risk', 'intents'],
     'central-check': ['baseline', 'intents'],
     rehearse: ['through', 'fixture', 'assert', 'target'],
     reverse: ['target', 'write'],
@@ -183,6 +185,16 @@ export async function workflow(
     if (base !== undefined && (!flags.has('preview') || typeof base !== 'string'))
       throw diagnostic('flow_workflow_8');
     const { files, points } = await store.loadHistory(base);
+    if (command === 'central-history') {
+      const { historyDigest, provenance } = await import('./central.js');
+      const summary = {
+        baseline: await historyDigest(dir, files),
+        history: await provenance(dir, files),
+      };
+      report?.({ summary });
+      log(JSON.stringify(summary));
+      return 0;
+    }
     if (command === 'central' || command === 'central-check') {
       const { central } = await import('./central.js');
       const { ok, sql, ...summary } = await central(
@@ -655,9 +667,19 @@ export async function workflow(
         return 0;
       }
       const name = flags.get('name');
+      const change = diff.changes[0];
+      const auto = (
+        applied.length
+          ? `rename_${applied[0]!.to}`
+          : change
+            ? `${change.kind.toLowerCase()}_${change.kind === 'CREATE_TABLE' ? change.table.name : change.table}`
+            : 'intent'
+      )
+        .replace(/[^a-zA-Z0-9_]+/g, '_')
+        .slice(0, 48);
       const id = nextMigrationId(
         files,
-        typeof name === 'string' ? name : '',
+        typeof name === 'string' ? name : auto,
         epoch === undefined ? undefined : Number(epoch),
       );
       if (head && id <= head.id) throw diagnostic('flow_workflow_12', head.id);

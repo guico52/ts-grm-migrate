@@ -46,6 +46,14 @@ export async function central(
   check: boolean,
 ) {
   const baseline = await historyDigest(dir, files);
+  const business = flags.get('app-version'),
+    artifact = flags.get('artifact');
+  if (
+    (business !== undefined &&
+      (typeof business !== 'string' || !/^[-a-zA-Z0-9_.+]{1,80}$/.test(business))) ||
+    (artifact !== undefined && (typeof artifact !== 'string' || !/^[0-9a-f]{64}$/.test(artifact)))
+  )
+    throw invalid();
   const source = flags.get('source'),
     target = flags.get('target'),
     intents = flags.get('intents');
@@ -107,8 +115,6 @@ export async function central(
         'generate',
         '--epoch',
         '946684800000',
-        '--name',
-        'central',
         ...(intents ? ['--intents', intents] : []),
       ]);
       const loaded = await new FileMigrationStore(work, dialect).loadHistory();
@@ -137,11 +143,13 @@ export async function central(
         throw invalid();
       return { ok: true, changed: false, baseline };
     }
-    if (check) return { ok: false, changed: true, baseline };
     const review = reviewFile(file, dialect);
+    if (check) return { ok: false, changed: true, baseline, review };
     const proof = {
       version: 1,
       generator,
+      business,
+      artifact,
       source,
       baseline,
       model,
@@ -163,9 +171,38 @@ export async function central(
       changed: true,
       digest,
       migrationId: file.id,
+      review,
       baseline: await historyDigest(dir, await store.listFiles()),
     };
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+}
+
+export async function provenance(dir: string, files: readonly MigrationFile[]) {
+  return Promise.all(
+    files.map(async (f) => {
+      const raw = f.snapshotPath
+        ? await optional(path.join(dir, `${f.id}.tgm`, 'source.json'))
+        : null;
+      if (!raw) return { id: f.id, source: null };
+      const p = JSON.parse(raw);
+      if (
+        p.id !== f.id ||
+        p.sql !== f.checksum ||
+        p.checkpoint !==
+          JSON.parse(await readFile(path.join(dir, f.snapshotPath!), 'utf8')).digest ||
+        typeof p.source !== 'string' ||
+        !/^([a-f0-9]{40}|[a-f0-9]{64})$/.test(p.source)
+      )
+        throw invalid();
+      return {
+        id: f.id,
+        source: p.source,
+        business: p.business,
+        artifact: p.artifact,
+        checksum: f.checksum,
+      };
+    }),
+  );
 }

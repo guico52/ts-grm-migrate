@@ -33,12 +33,22 @@ it('converges independent central builds and refuses stale, rewritten and non-de
         baseline,
         '--source',
         'a'.repeat(40),
+        '--app-version',
+        '2026.12',
+        '--artifact',
+        'b'.repeat(64),
         '--target',
         'memory',
         ...args,
       );
     const first = generate('a');
     expect(first).toMatchObject({ ok: true, changed: true });
+    expect(first.migrationId).toMatch(/create_table/i);
+    expect(cli('a', 'central-history').history[0]).toMatchObject({
+      business: '2026.12',
+      artifact: 'b'.repeat(64),
+      source: 'a'.repeat(40),
+    });
     expect(generate('b').baseline).toEqual(first.baseline);
     expect(generate('a').diagnostic).toBe('central_invalid');
     expect(cli('a', 'central-check', '--baseline', first.baseline).ok).toBe(true);
