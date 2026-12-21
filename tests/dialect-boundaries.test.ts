@@ -220,6 +220,41 @@ for (const dialect of ['postgres', 'mysql', 'mssql', 'oracle'] as const) {
             await sql('create view guarded as select n from native_probe');
             await expect(tables()).rejects.toThrow();
             await sql('drop view guarded');
+            const { objectPlan, applyObjects } = await import('../src/object-plan');
+            const pg = dialect === 'postgres';
+            const schema = pg
+              ? 'public'
+              : String((await sql('select database() as name')).rows[0]?.name);
+            const permission = pg
+              ? "select has_schema_privilege(current_schema(),'CREATE') as ok"
+              : 'select database() is not null as ok';
+            const partition = {
+              id: 'parts',
+              kind: 'partition' as const,
+              schema,
+              dependencies: [],
+              permission,
+              after: pg
+                ? 'create table parts(n int) partition by range(n)'
+                : 'create table parts(n int) partition by range(n)(partition p0 values less than(10))',
+              verify: 'select count(*)=0 as ok from parts',
+            };
+            const objects = pg
+              ? [
+                  partition,
+                  {
+                    ...partition,
+                    id: 'p0',
+                    dependencies: ['parts'],
+                    after: 'create table p0 partition of parts for values from (0) to (10)',
+                  },
+                ]
+              : [partition];
+            const plan = await objectPlan(db, dialect, [schema], objects);
+            await applyObjects(db, dialect, [schema], objects, plan.digest);
+            await sql('insert into parts values(1)');
+            await expect(sql('insert into parts values(20)')).rejects.toThrow();
+            await sql('drop table parts');
             await sql('drop table native_probe');
           }
           if (dialect === 'postgres' || dialect === 'mssql') {
@@ -375,7 +410,8 @@ for (const dialect of ['postgres', 'mysql', 'mssql', 'oracle'] as const) {
                 expression: 'abs(n)',
               }),
             );
-            const catalog = await nativeCatalog(db, dialect, ['TGMAPP']);
+            const catalog = await nativeCatalog(db, dialect, ['TGMAPP', 'TGM_NONE']);
+            expect(catalog[2]?.schema).toBe('TGM_NONE');
             expect(catalog[0]?.rows.some((x) => x.sequence_name === 'PROBE_SEQ')).toBe(true);
             expect(catalog[1]?.rows.some((x) => x.index_name === 'IDX_ABS')).toBe(true);
             await expect(db.executeStatements(['begin null; end;'])).rejects.toThrow();
@@ -493,4 +529,49 @@ it('isolates concurrent indexes and blocks retries while locks or invalid indexe
     transaction: 'off',
     lockTimeout: 5000,
   });
+});
+it('checks permissions and orders both halves of object replacement', async () => {
+  const { objectPlan, applyObjects } = await import('../src/object-plan');
+  const seen: string[] = [];
+  const db = {
+    query: async (sql: string) => {
+      seen.push(sql);
+      return { rows: [{ ok: Number(sql !== 'select denied') }] };
+    },
+  };
+  const base = {
+    schema: 'app',
+    permission: 'select allowed',
+    verify: 'select checked',
+    dependencies: [],
+  };
+  const objects = [
+    {
+      ...base,
+      id: 'v',
+      kind: 'view' as const,
+      dependencies: ['f'],
+      before: 'drop view v',
+      after: 'create view v',
+    },
+    {
+      ...base,
+      id: 'f',
+      kind: 'function' as const,
+      before: 'drop function f',
+      after: 'create function f',
+    },
+  ];
+  const plan = await objectPlan(db, 'postgres', ['app'], objects);
+  expect(plan.statements).toEqual([
+    'drop view v',
+    'drop function f',
+    'create function f',
+    'create view v',
+  ]);
+  await applyObjects(db, 'postgres', ['app'], objects, plan.digest);
+  expect(seen.slice(-2)).toEqual(['select checked', 'select checked']);
+  await expect(objectPlan(db, 'postgres', ['other'], objects)).rejects.toThrow();
+  objects[0]!.permission = 'select denied';
+  await expect(objectPlan(db, 'postgres', ['app'], objects)).rejects.toThrow();
 });

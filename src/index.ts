@@ -95,6 +95,7 @@ export {
   nativeCatalog,
   nativeStatement,
 } from './native-objects.js';
+export { applyObjects, type ObjectRevision, objectPlan } from './object-plan.js';
 export { inspectRisks, planRisks, type Risk } from './planner.js';
 export { StartupMigrationError } from './recovery.js';
 export { type Rename, relationRenames } from './rename.js';
