@@ -1,13 +1,17 @@
 // Invoke through npm run to use npm's own JS entry on Windows as well as Unix.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 const npm = process.env.npm_execpath;
 assert(npm && /npm-cli\.js$/.test(npm), 'Use npm run test:native');
-const cwd = await mkdtemp(path.join(tmpdir(), 'tgm native 中文 '));
+// Use the same canonical path as the model loader. Windows TEMP may use an
+// 8.3 alias, which can split the ORM registry across two module URLs.
+const cwd = await realpath(
+  await mkdtemp(path.join(process.env.RUNNER_TEMP || tmpdir(), 'tgm native 中文 ')),
+);
 let stage = 'pack';
 function run(label: string, ...args: string[]) {
   stage = label;
@@ -19,7 +23,7 @@ function reportFailure(label: string, error: unknown) {
   const codes =
     String(failure.stderr ?? '').match(/\b(?:ERR_[A-Z_]+|E[A-Z]{3,}|SQLITE_[A-Z_]+)\b/g) ?? [];
   console.error(
-    `::error title=Native upgrade::${label} failed (${failure.code ?? failure.status ?? 'unknown'}). ${[...new Set(codes)].slice(0, 5).join(', ')}`,
+    `::error title=Native upgrade::${label} failed (${failure.syscall?.split(' ')[0] ?? 'command'} ${failure.code ?? failure.status ?? 'unknown'}). ${[...new Set(codes)].slice(0, 5).join(', ')}`,
   );
 }
 try {
@@ -44,8 +48,8 @@ try {
     }),
   );
   run('clean install', npm, 'install', '--no-fund', '--no-audit');
-  const current = path.join('node_modules', 'ts-grm-migrate', 'dist', 'bin.mjs');
-  const old = path.join('node_modules', 'old-migrate', 'dist', 'bin.mjs');
+  const current = path.join(cwd, 'node_modules', 'ts-grm-migrate', 'dist', 'bin.mjs');
+  const old = path.join(cwd, 'node_modules', 'old-migrate', 'dist', 'bin.mjs');
   const model = '模型 # %.mts';
   await writeFile(
     path.join(cwd, model),
@@ -55,9 +59,13 @@ try {
     path.join(cwd, 'ts-grm-migrate.config.mjs'),
     `export default {dialect:'sqlite',database:{file:'./app.db'},models:['./${model}'],migrationsDir:'./history'}`,
   );
-  run('alpha.11 migration', old, 'dev', '-n', 'initial');
+  const output = run('alpha.11 migration', old, 'dev', '-n', 'initial');
+  stage = output.includes('_initial') ? 'read generated history' : 'alpha.11 produced no migration';
   const dir = path.join(cwd, 'history');
-  const first = path.join(dir, (await readdir(dir))[0]!);
+  const entries = (await readdir(dir)).filter((name) => name.endsWith('_initial.sql'));
+  assert.equal(entries.length, 1, output);
+  stage = 'read initial SQL';
+  const first = path.join(dir, entries[0]!);
   const bytes = await readFile(first);
   run(
     'insert fixture',
