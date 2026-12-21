@@ -24,6 +24,14 @@ export const diagnostics = {
     en: 'Invalid dependency graph. Check parents, cycles and unmerged heads.',
     'zh-CN': '请检查迁移父节点、循环或尚未合并的分支。',
   },
+  rollout_retry: {
+    en: 'Inspect incomplete tenants before explicit retry.',
+    'zh-CN': '请先核对未完成的租户，再显式重试。',
+  },
+  rollout_invalid: {
+    en: 'Check rollout limits, targets, plan and journal.',
+    'zh-CN': '请核对部署批次、目标、计划和恢复记录。',
+  },
   fleet_invalid: {
     en: 'Specify configured tenant names, bounded concurrency and a valid canary size.',
     'zh-CN': '请指定配置内的租户、并发上限和灰度批数。',

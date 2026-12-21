@@ -543,7 +543,16 @@ it('compares tenants, stops on a failed canary and retries a selected set withou
   expect((await batch(false)).retry).toEqual(['a', 'b']);
   expect(await readFile(journal, 'utf8')).not.toContain(root);
   await expect(batch(true)).rejects.toThrow('explicit retry');
-  expect((await batch(true, true)).retry).toEqual([]);
+  const { execFileSync } = await import('node:child_process');
+  const { pathToFileURL } = await import('node:url');
+  const child = `import {rollout} from ${JSON.stringify(pathToFileURL(path.resolve('dist/index.mjs')).href)};
+    const result=await rollout(${JSON.stringify([{ version: 'v1', config: { ...awaitConfig, tenants }, names: ['a', 'b'], plan: deploy[1], acceptRisk: digest }])},{cwd:process.cwd(),journal:${JSON.stringify(journal)},batchSize:1,maxFailures:1,healthy:async()=>true,retry:true});
+    console.log(JSON.stringify(result.retry));`;
+  expect(
+    JSON.parse(
+      execFileSync(process.execPath, ['--input-type=module', '-e', child], { encoding: 'utf8' }),
+    ),
+  ).toEqual([]);
   expect((await batch(true)).retry).toEqual([]);
   expect((await fleet('a,b')).retry).toEqual([]);
   const target = new Database(a);

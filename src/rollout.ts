@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { MigrateConfig } from './config.js';
+import { diagnostic } from './diagnostics/error.js';
 import { fleet } from './fleet.js';
 import { acquireProcessLock } from './lock.js';
 
@@ -28,15 +29,16 @@ export async function rollout(
   const batches: { group: RolloutGroup; names: string[] }[] = [];
   const hash = createHash('sha256');
   if (!groups.length || ![batchSize, maxFailures].every((n) => Number.isSafeInteger(n) && n > 0))
-    throw Error('Invalid rollout limits');
+    throw diagnostic('rollout_invalid');
   for (const group of groups) {
     const { config, names, version } = group;
-    if (!version || !names.length) throw Error('Missing rollout version or tenant');
+    if (!version || !names.length) throw diagnostic('rollout_invalid');
     hash.update(await readFile(path.resolve(cwd, group.plan)));
     hash.update(
       JSON.stringify([
         cwd,
         batchSize,
+        maxFailures,
         version,
         config.dialect,
         config.migrationsDir,
@@ -48,7 +50,7 @@ export async function rollout(
     for (const name of names) {
       const tenant = config.tenants?.[name];
       if (!tenant || ids.has(name) || !/^\w[\w-]{0,63}$/.test(name))
-        throw Error('Invalid rollout tenant');
+        throw diagnostic('rollout_invalid');
       ids.add(name);
       const schema = tenant.schema ?? config.schema ?? '';
       hash.update(JSON.stringify([name, schema, tenant.database]));
@@ -71,14 +73,14 @@ export async function rollout(
     const state = new Map<string, string>();
     if (prior !== undefined) {
       const data = JSON.parse(prior);
-      if (data.digest !== digest) throw Error('Rollout target or plan changed');
+      if (data.digest !== digest) throw diagnostic('rollout_invalid');
       for (const [name, status] of data.results) {
-        if (!ids.has(name) || !['ok', 'running', 'failed'].includes(status))
-          throw Error('Invalid rollout journal');
+        if (state.has(name) || !ids.has(name) || !['ok', 'running', 'failed'].includes(status))
+          throw diagnostic('rollout_invalid');
         state.set(name, status);
       }
-      if (!opts.retry && [...state.values()].some((s) => s !== 'ok'))
-        throw Error('Review incomplete rollout before explicit retry');
+      if (opts.retry !== true && [...state.values()].some((s) => s !== 'ok'))
+        throw diagnostic('rollout_retry');
     }
     async function save() {
       const tmp = `${file}.${randomUUID()}`;
@@ -113,7 +115,7 @@ export async function rollout(
           await save();
         }
       }
-      const healthy = !good.length || (await opts.healthy(good, group.version));
+      const healthy = !good.length || (await opts.healthy([...good], group.version)) === true;
       for (const name of good) state.set(name, healthy ? 'ok' : 'failed');
       await save();
       if (!healthy || failures >= maxFailures) break;
