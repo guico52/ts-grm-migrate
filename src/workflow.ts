@@ -56,6 +56,7 @@ export async function actual(
 }
 
 export const workflowCommands = [
+  'preflight',
   'reverse',
   'review',
   'ci',
@@ -95,6 +96,7 @@ export async function workflow(
     return differences.length;
   };
   const allowed: Record<string, string[]> = {
+    preflight: [],
     reverse: ['target', 'write'],
     review: [],
     ci: ['target', 'accept-risk'],
@@ -407,7 +409,7 @@ export async function workflow(
       }
       return reviews.some((r) => r.requiresReview) ? 1 : 0;
     }
-    if (command === 'plan') {
+    if (command === 'plan' || command === 'preflight') {
       const offline = flags.has('offline');
       const runtime = offline ? undefined : await createRuntime(config, cwd, { readOnly: true });
       try {
@@ -433,8 +435,30 @@ export async function workflow(
         protect(diff, renamedTables);
         if (!config.allowDropTables && diff.changes.some((c) => c.kind === 'DROP_TABLE'))
           throw diagnostic('flow_workflow_7');
-        const risks = planRisks(diff, dialect, config.schema, applied);
+        const risks = planRisks(
+          diff,
+          dialect,
+          config.schema,
+          applied,
+          command === 'preflight' ? from : undefined,
+        );
         if (runtime) await inspectRisks(risks, runtime.executor);
+        if (command === 'preflight') {
+          const checks = risks.map(({ table, level, count, message }) => ({
+            table,
+            level,
+            count,
+            message,
+          }));
+          const summary = {
+            checks,
+            blocked: checks.filter((r) => r.level === 'blocked').length,
+            unknown: checks.filter((r) => r.level === 'unknown').length,
+          };
+          log(JSON.stringify(summary));
+          report?.({ summary, reason: 'risk' });
+          return checks.some((r) => r.level !== 'clear') ? 1 : 0;
+        }
         const impacts = await assessImpact(
           diff,
           dialect,

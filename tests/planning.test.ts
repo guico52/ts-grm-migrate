@@ -321,3 +321,33 @@ it('renders explicit PostgreSQL enum casts and preserves MySQL enum case', async
   );
   db.close();
 });
+
+it('preflights numeric range, fractions and unproven conversions without modifying data', async () => {
+  const db = new Database(':memory:');
+  try {
+    db.exec(
+      "create table amounts(n real);insert into amounts values(1.23),(1234.5),(1.234),('invalid'),(null)",
+    );
+    const query = new SqliteSqlExecutor(db);
+    const from = await new SqliteIntrospector({ query }).introspect();
+    for (const type of ['decimal(5,2)', 'integer', 'date']) {
+      const target = {
+        tables: from.tables.map((t) => ({ ...t, columns: t.columns.map((c) => ({ ...c, type })) })),
+      };
+      const risks = planRisks(
+        new SchemaDiffer('sqlite').diff(from, target),
+        'sqlite',
+        undefined,
+        [],
+        from,
+      );
+      await inspectRisks(risks, query);
+      const probe = risks.find((r) => r.message.includes('conversion'));
+      expect(probe?.level).toBe(type === 'date' ? 'unknown' : 'blocked');
+      if (type !== 'date') expect(probe?.count).toBe(type === 'integer' ? 4 : 3);
+    }
+    expect(db.prepare('select count(*) from amounts').pluck().get()).toBe(5);
+  } finally {
+    db.close();
+  }
+});

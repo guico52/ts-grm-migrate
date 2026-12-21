@@ -683,3 +683,12 @@ it('starts twice from the same image, skips applied files and blocks startup on 
   await writeFile(path.join(dir, 'z.sql'), 'select 2;');
   await expect(start()).rejects.toThrow();
 });
+
+it('preflights existing rows without deploying or exposing SQL', async () => {
+  const first = await cli('preflight');
+  expect(first).toMatchObject({ ok: true, checks: [] });
+  expect(db.prepare("select name from sqlite_master where type='table'").all()).toEqual([]);
+  await cli('generate', '-n', 'init');
+  await cli('deploy');
+  expect((await cli('preflight')).ok).toBe(true);
+});

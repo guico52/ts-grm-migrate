@@ -195,3 +195,5 @@ Run `tgm audit --file /secure/runs.ndjson --json` to validate and export. Preser
 ### Migrate before serving traffic
 
 Ship the runtime dependencies, drivers, config, models and migration directory with your backend. Await `migrateOnStart()` from `ts-grm-migrate` before listening. Options include cwd, config (object or path), requirePlan and acceptRisk. It validates history under lock, applies pending SQL, checks final drift and closes its own connection. Restarts without pending files do not consume a plan again. Let failures stop startup. Inspect committed changes before retrying. Use a writable lockPath, bounded restart retries for replica contention and separate short-lived DDL credentials. Long backfills belong outside startup.
+
+Run `tgm preflight --json` with read-only credentials to check the managed database against the target model. It counts potential violations of nullability, unique and foreign keys, length and supported numeric conversions. Review, unknown and blocked results exit nonzero. Counts may require full scans. This does not validate arbitrary SQL or guarantee future writes.

@@ -19,6 +19,7 @@ export function planRisks(
   dialect: DialectName,
   schema?: string,
   renames: readonly { table?: string; from: string; to: string }[] = [],
+  source?: import('./schema/model.js').Schema,
 ): Risk[] {
   const server =
     dialect === 'mssql' || dialect === 'oracle'
@@ -77,6 +78,44 @@ export function planRisks(
           `${t} where ${column(c.column)} is null`,
         );
       const limit = c.type?.match(/^(?:n?varchar2?|character varying|char)\s*\((\d+)\)$/i)?.[1];
+      if (source && c.type && !limit) {
+        const col = column(c.column);
+        const old =
+          source.tables.find((t) => t.name === name)?.columns.find((x) => x.name === c.column)
+            ?.type ?? '';
+        const numeric =
+          /^(?:smallint|integer|int|bigint|numeric|decimal|number|real|double|float)/i.test(old);
+        const decimal = /^(?:numeric|decimal|number)\((\d{1,3})(?:,\s*(\d{1,3}))?\)$/i.exec(c.type);
+        const width = /^(smallint|integer|int|bigint)$/i.exec(c.type);
+        const scale = Number(decimal?.[2] ?? 0);
+        const precision = Number(decimal?.[1] ?? 0);
+        const message = `${c.column}: verify conversion and precision`;
+        const unknown = () => risks.push({ table: name, level: 'unknown', message });
+        if (
+          (width || decimal) &&
+          (numeric || dialect === 'sqlite') &&
+          (!decimal || (precision > 0 && precision <= 38 && scale <= precision))
+        ) {
+          const bits = width
+            ? ({ smallint: 16, int: 32, integer: 32, bigint: 64 } as Record<string, number>)[
+                width[1]!.toLowerCase()
+              ]!
+            : 0;
+          const bound = width
+            ? String(2n ** BigInt(bits - 1))
+            : `1${'0'.repeat(precision - scale)}`;
+          const extra = dialect === 'sqlite' ? `typeof(${col}) not in ('integer','real') or ` : '';
+          check(
+            message,
+            `${t} where ${col} is not null and (${extra}${col} ${width ? '<' : '<='} -${bound} or ${col} >= ${bound} or ${col} <> round(${col},${scale}))`,
+          );
+        } else if (width && dialect === 'mssql') {
+          check(
+            message,
+            `${t} where ${col} is not null and try_convert(${width[1]},${col}) is null`,
+          );
+        } else unknown();
+      }
       if (limit) {
         const col = column(c.column);
         const len =
