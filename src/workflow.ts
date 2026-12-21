@@ -131,7 +131,7 @@ export async function workflow(
     finalize: ['id', 'target'],
     plan: ['offline', 'pending', 'out', 'online'],
     lint: ['sarif'],
-    graph: ['out', 'other'],
+    graph: ['out', 'other', 'left', 'right'],
     create: ['name', 'rollback', 'keys', 'progress-table'],
     history: ['markdown'],
     diff: [],

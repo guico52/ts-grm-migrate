@@ -1363,3 +1363,17 @@ it('keeps CLI discovery in both help pages', async () => {
     ]);
   }
 });
+it('links entity and dependency navigation and compares selected versions offline', async () => {
+  const { migrationId } = await cli('generate');
+  const file = path.join(root, 'er.html');
+  expect(
+    (await cli('graph', '--left', migrationId, '--right', migrationId, '--out', file)).ok,
+  ).toBe(true);
+  const page = await readFile(file, 'utf8');
+  expect(page).toContain('Entity relationships');
+  expect(page).toContain('No schema changes');
+  expect(page).not.toContain('<script');
+  expect((await cli('graph', '--left', 'missing', '--right', migrationId, '--out', file)).ok).toBe(
+    false,
+  );
+});

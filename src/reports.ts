@@ -60,16 +60,34 @@ export function schemaChanges(before: Schema | undefined, after: Schema | undefi
     ? `<details open><summary>${before ? 'Schema changes' : 'Snapshot inventory'}</summary><table><thead><tr><th>Object</th><th>Before</th><th>After</th></tr></thead><tbody>${rows}</tbody></table></details>`
     : '<small>No schema changes</small>';
 }
-function renderHistory(files: MigrationFile[], points: ReadonlyMap<string, Schema>) {
+function relations(snapshot: Schema | undefined, prefix: string) {
+  if (!snapshot) return '';
+  const tableId = (name: string) =>
+    `${prefix}-t${snapshot.tables.findIndex((t) => t.name === name)}`;
+  return `<details><summary>Entity relationships</summary>${snapshot.tables.map((t) => `<details id="${tableId(t.name)}"><summary>${escapeHtml(t.name)}</summary>${t.columns.map((c) => `<code>${escapeHtml(`${c.name} ${c.type}`)}</code>`).join('')}${t.constraints.flatMap((c) => (c.kind === 'FOREIGN_KEY' ? [`<a href="#${tableId(c.referencedTable)}">${escapeHtml(`${c.columns.join(', ')} → ${c.referencedTable} (${c.referencedColumns.join(', ')})`)}</a>`] : [])).join('')}</details>`).join('')}</details>`;
+}
+function renderHistory(
+  files: MigrationFile[],
+  points: ReadonlyMap<string, Schema>,
+  prefix = 'local',
+  shared = 0,
+) {
   const { parents } = dependencyGraph(files);
   return new Map(
-    files.map((f) => {
+    files.map((f, index) => {
+      const anchor = (id: string) => {
+        const i = files.findIndex((file) => file.id === id);
+        return (i < shared ? 'local' : prefix) + i;
+      };
       const deps = parents.get(f.id)!;
       const before = deps.length === 1 ? points.get(deps[0]!) : undefined;
       return [
         f.id,
-        (deps.length ? `<small>← ${deps.map(escapeHtml).join(' · ')}</small>` : '') +
-          schemaChanges(before, points.get(f.id)),
+        (deps.length
+          ? `<small>← ${deps.map((id) => `<a href="#${anchor(id)}">${escapeHtml(id)}</a>`).join(' · ')}</small>`
+          : '') +
+          schemaChanges(before, points.get(f.id)) +
+          relations(points.get(f.id), prefix + index),
       ];
     }),
   );
@@ -100,17 +118,31 @@ export async function graph(
     localView.get(files[common]!.id) === rightView.get(files[common]!.id)
   )
     common++;
+  const from = flags.get('left'),
+    to = flags.get('right');
+  let comparison = '';
+  if (from !== undefined || to !== undefined) {
+    if (
+      typeof from !== 'string' ||
+      typeof to !== 'string' ||
+      !points.has(from) ||
+      !incoming.points.has(to)
+    )
+      throw diagnostic('report_path');
+    comparison = `<h2>${escapeHtml(from)} → ${escapeHtml(to)}</h2>${schemaChanges(points.get(from), incoming.points.get(to))}`;
+  }
+  const linked = other ? renderHistory(right, incoming.points, 'incoming', common) : localView;
   const lane = (title: string, list: MigrationFile[], view = localView) =>
     `<section><h2>${title}</h2>${list
       .map((f) => {
         const review = reviewFile(f, dialect);
-        return `<article class="${review.requiresReview ? 'warn' : ''}"><strong>${escapeHtml(f.id)}</strong><code>${f.checksum.slice(0, 12)}</code><small>${[...new Set(review.statements)].join(' · ')}</small>${view.get(f.id)}</article>`;
+        return `<article id="${view === localView ? `local${files.indexOf(f)}` : `incoming${right.indexOf(f)}`}" class="${review.requiresReview ? 'warn' : ''}"><strong>${escapeHtml(f.id)}</strong><code>${f.checksum.slice(0, 12)}</code><small>${[...new Set(review.statements)].join(' · ')}</small>${view.get(f.id)}</article>`;
       })
       .join('')}</section>`;
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>Migration history</title>
-<style>details{margin-top:1em}table{width:100%;table-layout:fixed;font-size:.85em;text-align:left}td,th{padding:.35em;border-bottom:1px solid #dde6eb}td:last-child{background:#edf8f5}@media(max-width:700px){main{flex-direction:column}}body{font:16px system-ui;margin:3rem auto;padding:0 1em;max-width:54rem;color:#132b37;background:#f5f8fa}header{border-bottom:2px solid #132b37}main{display:flex;gap:2em}section{flex:1;min-width:0}h2{font-size:.8rem;letter-spacing:.15em;text-transform:uppercase}article{position:relative;background:white;padding:1em;margin:1.5em 0;border-left:5px solid #137a70;box-shadow:0 2px 6px #17364a14;overflow-wrap:anywhere}article:before{position:absolute;top:-1.5em;content:'↓';color:#647984}.warn{border-color:#cc781c}code,small{display:block;margin-top:.4em;color:#476172}</style>
+<style>details{margin-top:1em}summary{cursor:pointer}a{display:block}article:target,details:target{outline:3px solid #cc781c}table{width:100%;table-layout:fixed;font-size:.85em;text-align:left}td,th{padding:.35em;border-bottom:1px solid #dde6eb}td:last-child{background:#edf8f5}@media(max-width:700px){main{flex-direction:column}}body{font:16px system-ui;margin:3rem auto;padding:0 1em;max-width:54rem;color:#132b37;background:#f5f8fa}header{border-bottom:2px solid #132b37}main{display:flex;gap:2em}section{flex:1;min-width:0}h2{font-size:.8rem;letter-spacing:.15em;text-transform:uppercase}article{position:relative;background:white;padding:1em;margin:1.5em 0;border-left:5px solid #137a70;box-shadow:0 2px 6px #17364a14;overflow-wrap:anywhere}article:before{position:absolute;top:-1.5em;content:'↓';color:#647984}.warn{border-color:#cc781c}code,small{display:block;margin-top:.4em;color:#476172}</style>
 <header><h1>Migration history</h1><p>${dialect} · Execution order ↓ · Amber requires review</p></header>
-${lane(other ? 'Shared history' : 'History', files.slice(0, common))}${other ? `<main>${lane('Local', files.slice(common))}${lane('Incoming', right.slice(common), rightView)}</main>` : ''}</html>`;
+${comparison}${lane(other ? 'Shared history' : 'History', files.slice(0, common))}${other ? `<main>${lane('Local', files.slice(common))}${lane('Incoming', right.slice(common), linked)}</main>` : ''}</html>`;
   await writeFile(path.resolve(cwd, out), html, { flag: 'wx' });
   return { common, local: files.length - common, incoming: right.length - common };
 }

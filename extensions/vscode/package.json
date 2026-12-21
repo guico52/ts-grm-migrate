@@ -15,6 +15,10 @@
   "contributes": {
     "commands": [
       {
+        "command": "tgm.navigate",
+        "title": "TGM: Jump to Migration Finding"
+      },
+      {
         "command": "tgm.review",
         "title": "TGM: Load SARIF from Workspace"
       },

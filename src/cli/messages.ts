@@ -33,7 +33,7 @@ Commands:
   transition --other DIR [--preview]  Finish a verified legacy prefix
   squash [--mode schema --target METHOD] [--through ID]  Compact SQL history (--preview or --out DIR)
   init --dialect NAME          Scaffold config, model and CI checks
-  graph --out FILE.html [--other DIR]   Offline history graph. lint --sarif FILE.sarif
+  graph --out FILE.html [--other DIR] [--left ID --right ID]   Offline history graph. lint --sarif FILE.sarif
   create -n <name> [--rollback] [--progress-table] Create SQL and optional manual recovery file
   plan [--offline] [--online]             Preview model SQL and data risks
   plan --pending               Review actual pending SQL
@@ -195,7 +195,7 @@ const zhCN = {
   transition --other DIR [--preview]  完成已校验的旧迁移前缀
   squash [--mode schema --target METHOD] [--through ID]  压缩历史（--preview 或 --out DIR）
   init --dialect NAME          生成配置、模型和 CI 示例
-  graph --out FILE.html [--other DIR]   离线历史图。lint --sarif FILE.sarif
+  graph --out FILE.html [--other DIR] [--left ID --right ID]   离线历史图。lint --sarif FILE.sarif
   create -n <name> [--rollback] [--progress-table] 创建 SQL 和可选的手工回退文件
   plan [--offline] [--online]             预览模型 SQL 与数据风险
   plan --pending               审查实际待执行 SQL

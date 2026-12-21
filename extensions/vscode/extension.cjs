@@ -61,12 +61,39 @@ function activate(context, v = require('vscode')) {
     }
   });
   let pending;
-  register('preview', async () => {
+  register('navigate', async (uri, line) => {
+    if (!uri) {
+      const choices = Array.from(collection).flatMap(([resource, items]) =>
+        items.map((item) => ({
+          label: item.message,
+          description: workspace.asRelativePath(resource),
+          uri: resource,
+          line: item.range.start.line,
+        })),
+      );
+      const pick = await window.showQuickPick(choices);
+      if (!pick) return;
+      ({ uri, line } = pick);
+    }
+    if (
+      !uri.path.endsWith('.sql') ||
+      !workspace.getWorkspaceFolder(uri) ||
+      !Number.isSafeInteger(line) ||
+      line < 0
+    )
+      throw Error('Invalid workspace migration location.');
+    const doc = await workspace.openTextDocument(uri);
+    if (line >= doc.lineCount) throw Error('Refresh migration findings.');
+    await window.showTextDocument(doc, { selection: new v.Range(line, 0, line, 0) });
+  });
+  register('preview', async (candidate) => {
     pending = undefined;
     const target = window.activeTextEditor?.document;
     if (!target || !target.uri.path.endsWith('.sql') || !workspace.getWorkspaceFolder(target.uri))
       throw Error('Open a workspace SQL migration first.');
-    const file = await pick('sql');
+    const file = candidate ?? (await pick('sql'));
+    if (candidate && (!candidate.path.endsWith('.sql') || !workspace.getWorkspaceFolder(candidate)))
+      throw Error('Invalid workspace migration.');
     if (!file) return;
     const source = await workspace.openTextDocument(file);
     const proposal = { target, source, version: target.version, revision: source.version };
