@@ -312,6 +312,7 @@ async function assembleRuntime(
 
 /** 连接池：查询 / 借连接 + 释放 */
 interface ManagedPool extends PgPoolLike {
+  on(event: 'error', callback: (error: Error) => void): void;
   end(): Promise<void>;
 }
 
@@ -351,7 +352,10 @@ async function createPool(config: MigrateConfig): Promise<ManagedPool> {
     const existing = typeof poolConfig['options'] === 'string' ? `${poolConfig['options']} ` : '';
     poolConfig['options'] = `${existing}-c search_path=${schema}`;
   }
-  return new Pool(poolConfig);
+  const pool = new Pool(poolConfig);
+  // pg already removes broken idle clients. Active clients report through the executor.
+  pool.on('error', () => {});
+  return pool;
 }
 
 /**

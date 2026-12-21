@@ -19,6 +19,8 @@ export interface PgPoolLike {
 
 /** pg 的连接 */
 export interface PgClientLike {
+  on?(event: 'error', handler: (error: Error) => void): unknown;
+  off?(event: 'error', handler: (error: Error) => void): unknown;
   query(
     sql: string,
     params?: ReadonlyArray<unknown>,
@@ -32,6 +34,27 @@ export class PostgresSqlExecutor implements SqlExecutor {
   private _acquiring = false;
   constructor(private readonly _pool: PgPoolLike) {}
 
+  // pg emits connection errors separately from rejected query promises while checked out.
+  private async borrow(): Promise<PgClientLike> {
+    const client = await this._pool.connect();
+    if (!client.on || !client.off) return client;
+    let lost: Error | undefined;
+    const remember = (error: Error) => {
+      lost = error;
+    };
+    client.on('error', remember);
+    return {
+      async query(sql, params) {
+        if (lost) throw lost;
+        return client.query(sql, params);
+      },
+      release(error) {
+        client.off?.('error', remember);
+        client.release(lost ?? error);
+      },
+    };
+  }
+
   async query(
     sql: string,
     params?: ReadonlyArray<unknown>,
@@ -44,7 +67,7 @@ export class PostgresSqlExecutor implements SqlExecutor {
     complete?: MigrationCompletion,
     policy: import('../policy.js').FilePolicy = {},
   ): Promise<void> {
-    const client = this._locked ?? (await this._pool.connect());
+    const client = this._locked ?? (await this.borrow());
     const owned = client !== this._locked;
     let broken: Error | undefined;
     const transactional = policy.transaction !== 'off';
@@ -108,7 +131,7 @@ export class PostgresSqlExecutor implements SqlExecutor {
     // 锁和全部迁移工作都归同一个会话所有。
     let client: PgClientLike;
     try {
-      client = await this._pool.connect();
+      client = await this.borrow();
     } catch (error) {
       this._acquiring = false;
       throw error;

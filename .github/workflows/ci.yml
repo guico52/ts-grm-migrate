@@ -122,6 +122,9 @@ jobs:
         run: corepack yarn build
       - name: Test isolated databases
         run: corepack yarn test:${{ matrix.suite }}
+      - name: Exercise interrupted PostgreSQL transactions and recovery
+        if: matrix.suite == 'postgres-mysql' && matrix.peer == '0.0.14'
+        run: corepack yarn test:faults
       - name: Check dialect boundaries in disposable databases
         if: matrix.suite == 'servers' && matrix.peer == '0.0.14'
         env:
