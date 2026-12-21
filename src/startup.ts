@@ -11,6 +11,7 @@ export async function migrateOnStart(
   options: {
     cwd?: string;
     lockRetries?: number;
+    rolling?: import('./rolling.js').RollingPolicy;
     config?: MigrateConfig | string;
     requirePlan?: string;
     acceptRisk?: string;
@@ -74,7 +75,13 @@ export async function migrateOnStart(
           }
         }
         // Restarts still verify identity, history and final drift.
-        if (files.length !== count) await guard(files, count, ids);
+        if (files.length !== count) {
+          await guard(files, count, ids);
+          if (options.rolling) {
+            const { checkRollout } = await import('./rolling.js');
+            await checkRollout(config, cwd, files, ids, options.rolling);
+          }
+        }
       });
       if (result.drift.length) throw diagnostic('startup_drift');
       return result;

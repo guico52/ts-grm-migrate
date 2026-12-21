@@ -408,6 +408,11 @@ export class Migrator {
     });
   }
 
+  /** Run a read-only inspection under both migration locks. */
+  async inspectLocked<T>(inspect: () => Promise<T>) {
+    return this._withLocks(undefined, false, inspect);
+  }
+
   /** Validate the same history snapshot used by deploy, without locks or writes. */
   async validate(expected?: readonly MigrationFile[]): Promise<MigrationStatus> {
     const { files, applied, pending } = await this._validatedHistory();

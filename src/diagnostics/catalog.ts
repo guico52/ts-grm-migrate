@@ -414,6 +414,10 @@ export const diagnostics = {
     en: 'Unsupported database structure: {0}; {1}. Refusing to change it.',
     'zh-CN': '不支持的数据库结构：{0}；{1}。拒绝修改。',
   },
+  rolling_incompatible: {
+    en: 'Untrusted or incompatible rolling upgrade. Check the pinned snapshot and old instances.',
+    'zh-CN': '滚动升级不兼容或缺失可信声明，请检查快照与旧实例。',
+  },
   lock_retries: { en: 'Use 0 to 20 retries per lock.', 'zh-CN': '每把锁可设置 0 到 20 次重试。' },
   lock_busy: {
     en: 'Migration lock is held: {0}. Retry after the holder exits or the stale lease expires.',

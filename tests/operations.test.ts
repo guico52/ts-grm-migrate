@@ -1043,3 +1043,103 @@ it('serializes startup replicas, rereads history and bounds contention without r
   ).rejects.toMatchObject({ key: 'startup_target' });
   expect(probe).toHaveBeenCalledTimes(1);
 });
+
+it('allows old application reads and writes only on a pinned compatible expansion and gates contraction', async () => {
+  const { checkRollingCompatibility, migrateOnStart } = await import('../src/index');
+  const { checkpoint, publishCheckpoint } = await import('../src/checkpoints');
+  const { FileMigrationStore, checksumOf } = await import('../src/store');
+  const settings = JSON.parse((await readFile(config, 'utf8')).slice('export default '.length));
+  await cli('generate', '-n', 'base');
+  await cli('deploy');
+  const store = new FileMigrationStore(dir, 'sqlite');
+  const { files, points } = await store.loadHistory();
+  const base = points.get(files[0]!.id)!;
+  const sql = 'alter table AUTHOR add column NEW_NAME text;';
+  const expanded = {
+    tables: base.tables.map((t) =>
+      t.name !== 'AUTHOR'
+        ? t
+        : {
+            ...t,
+            columns: [
+              ...t.columns,
+              {
+                ...t.columns[1]!,
+                name: 'NEW_NAME',
+                type: 'text',
+                length: undefined,
+                nullable: true,
+                ordinal: 4,
+              },
+            ],
+          },
+    ),
+  };
+  const next = [...files, { id: 'x', sortKey: 'x', sql, checksum: checksumOf(sql) }];
+  const point = checkpoint(next, 'sqlite', expanded);
+  await publishCheckpoint(dir, point, sql);
+  await expect(checkRollingCompatibility(settings, point.digest)).rejects.toMatchObject({
+    key: 'rolling_incompatible',
+  });
+  await cli('deploy');
+  await expect(checkRollingCompatibility(settings, point.digest)).resolves.toMatchObject({
+    compatible: true,
+  });
+  db.exec("insert into AUTHOR(ID,NAME) values(1,'old')");
+  expect(db.prepare('select NAME from AUTHOR').get()).toEqual({ NAME: 'old' });
+  await expect(checkRollingCompatibility(settings, 'a'.repeat(64))).rejects.toMatchObject({
+    key: 'rolling_incompatible',
+  });
+  const contract = 'alter table AUTHOR drop column NEW_NAME;';
+  await publishCheckpoint(
+    dir,
+    checkpoint(
+      [...next, { id: 'z', sortKey: 'z', sql: contract, checksum: checksumOf(contract) }],
+      'sqlite',
+      base,
+    ),
+    contract,
+  );
+  const start = (retired: boolean) =>
+    migrateOnStart({ config, rolling: { retired: async () => retired } });
+  await expect(start(false)).rejects.toMatchObject({ key: 'rolling_incompatible' });
+  expect((await start(true)).applied).toEqual(['z']);
+  expect(db.prepare('select NAME from AUTHOR').get()).toEqual({ NAME: 'old' });
+});
+
+it('plans a staged rename and requires an explicit expansion checksum during a rollout', async () => {
+  const { migrateOnStart } = await import('../src/index');
+  await cli('generate', '-n', 'base');
+  const [{ id, checksum }] = (await cli('history')).history;
+  const rolling = { retired: async () => false };
+  await expect(migrateOnStart({ config, rolling })).rejects.toMatchObject({
+    key: 'rolling_incompatible',
+  });
+  await migrateOnStart({ config, rolling: { ...rolling, expansions: { [id]: checksum } } });
+  db.exec('alter table AUTHOR rename column NAME to OLD_NAME');
+  const settings = JSON.parse((await readFile(config, 'utf8')).slice('export default '.length));
+  config = path.join(root, 'rename.mjs');
+  await writeFile(
+    config,
+    `export default ${JSON.stringify({ ...settings, renames: [{ table: 'AUTHOR', from: 'OLD_NAME', to: 'NAME' }] })}`,
+  );
+  expect(await cli('plan')).toMatchObject({
+    rolling: {
+      requiresRetirement: true,
+      renames: [
+        {
+          from: 'OLD_NAME',
+          to: 'NAME',
+          steps: [
+            'expand',
+            'dual-write',
+            'backfill',
+            'validate',
+            'retire-old-instances',
+            'contract',
+          ],
+        },
+      ],
+    },
+  });
+});

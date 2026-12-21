@@ -235,3 +235,9 @@ SQL 审查的 `levels` 与 `statements` 逐项对应。SAFE 表示识别出的�
 对受跟踪的 deploy、启动、fleet、制品、data、rollback，可通过 TGM_AUDIT_ACTOR 和 TGM_AUDIT_TARGET 提供不含敏感信息的执行标识。日志对标识、租户和签名审批人做摘要，仅供关联，不能证明操作者身份。可信链头须单独保管。audit 输出的 incomplete 包括仍在执行或已中断的记录。恢复前查看 outcome 和已提交计数。可提供异步 auditSink(event) 写入外部存储。初始事件投递失败会阻止执行，最终事件投递失败无法撤销已提交变更，重试前先对账。
 
 `migrateOnStart({lockRetries: 4})` 对已确认的锁竞争每把锁最多重试四次，退避从 50 毫秒递增至 1 秒。默认零次，最多 20 次。每次获取数据库锁仍有独立超时，启动探针须留足时间。获得两把锁后才读历史。该选项不会重试 SQL、审批检查或解锁。
+
+### 滚动发布
+
+通过 `migrateOnStart({rolling:{expansions,retired}})` 传入经外部审核的迁移 ID 到 SQL 校验和映射。只有快照完整、摘要匹配的新增表或普通可空列可作为扩展。其他节点须由 `await retired(id)` 查询部署系统并确认旧实例已退场，直接改名也要求退场。`plan --json` 的 rolling 部分列出分阶段改名建议。
+
+回退应用时，旧模型配合只读挂载的新版正式迁移目录，监听前调用 `checkRollingCompatibility(config, expectedDigest)`。从目录之外提供经批准的最新快照摘要。该只读检查要求历史完全匹配、实际结构与快照一致、变更属于兼容扩展。不会降级数据库。仍需单独验证应用读写，尤其是依赖列位置的插入。

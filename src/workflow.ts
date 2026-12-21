@@ -496,6 +496,9 @@ export async function workflow(
           report?.({ summary, reason: 'risk' });
           return reviewRequired || checks.some((r) => r.level !== 'clear') ? 1 : 0;
         }
+        const { rollingPlan } = await import('./rolling.js');
+        const rolling = rollingPlan(diff, applied);
+        if (rolling.renames.length) log(JSON.stringify(rolling));
         const impacts = await assessImpact(
           diff,
           dialect,
@@ -513,6 +516,7 @@ export async function workflow(
           );
         report?.({
           summary: {
+            rolling,
             impacts,
             online,
             risks: risks.map(({ table, count, level }) => ({ table, count, level })),
