@@ -11,6 +11,7 @@ import { SchemaDiffer } from './differ.js';
 import { draftBase, loadDraft, saveDraft, withDraftFiles } from './drafts.js';
 import { describeDiff } from './drift.js';
 import { onlinePlan, reverse } from './evolution.js';
+import { stateSnapshot } from './graph-snapshot.js';
 import { acquireProcessLock } from './lock.js';
 import { assertFiles, manifest, manifestPath, matchManifest, writeManifest } from './manifest.js';
 import { nextMigrationId, toSqlFile } from './migrator.js';
@@ -146,7 +147,14 @@ export async function workflow(
       if (graphInfo.heads.length < 2 || flags.get('name') === true) throw diagnostic('dag_invalid');
       const id = nextMigrationId(files, String(flags.get('name') ?? 'join'));
       const sql = `-- tgm-parents-v1 ${JSON.stringify(graphInfo.heads)}\nselect 1${dialect === 'oracle' ? ' from dual' : ''};\n`;
-      await store.write({ id, sortKey: id, sql, checksum: checksumOf(sql) });
+      const node = { id, sortKey: id, sql, checksum: checksumOf(sql) };
+      const merged = stateSnapshot(
+        files,
+        points,
+        files.map((f) => f.id),
+      );
+      if (merged) await publishCheckpoint(dir, checkpoint([...files, node], dialect, merged), sql);
+      else await store.write(node);
       log(id);
       report?.({ summary: { migrationId: id, parents: graphInfo.heads } });
       return 0;

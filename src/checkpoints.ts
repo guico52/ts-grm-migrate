@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { link, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { constraintName } from './ddl.js';
+import { ancestry, dependencyGraph } from './dependencies.js';
 import { diagnostic } from './diagnostics/error.js';
 import type { DialectName } from './dialect.js';
 import { constraintIdentity } from './differ.js';
@@ -49,10 +50,10 @@ export function bindConstraintNames(from: Schema, model: Schema, dialect: Dialec
 }
 
 export interface Checkpoint {
-  version: 1;
+  version: 1 | 2;
   dialect: DialectName;
   id: string;
-  parent: string | null;
+  parent: string | null | string[];
   prefix: string;
   snapshot: ReturnType<typeof parseSnapshot>;
   digest: string;
@@ -66,6 +67,15 @@ function hash(value: unknown) {
 function byName(a: { name: string }, b: { name: string }) {
   return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
 }
+function graphPrefix(graph: ReturnType<typeof dependencyGraph>, id: string) {
+  const path = ancestry(graph.parents, [id]);
+  return hash(
+    graph.files
+      .filter((f) => path.has(f.id))
+      .map((f) => [f.id, f.checksum])
+      .sort(([a], [b]) => (a! < b! ? -1 : a! > b! ? 1 : 0)),
+  );
+}
 export function checkpoint(
   files: readonly MigrationFile[],
   dialect: DialectName,
@@ -78,12 +88,15 @@ export function checkpoint(
       .sort(byName)
       .map((t) => ({ ...t, indexes: [...t.indexes].sort(byName) })),
   };
-  const body = {
-    version: 1 as const,
+  const graph = dependencyGraph(files);
+  const body: Omit<Checkpoint, 'digest'> = {
+    version: graph.explicit ? 2 : 1,
     dialect,
     id: file.id,
-    parent: files.at(-2)?.id ?? null,
-    prefix: hash(files.map((f) => [f.id, f.checksum])),
+    parent: graph.explicit ? graph.parents.get(file.id)! : (files.at(-2)?.id ?? null),
+    prefix: graph.explicit
+      ? graphPrefix(graph, file.id)
+      : hash(files.map((f) => [f.id, f.checksum])),
     snapshot: parseSnapshot(sorted),
   };
   return { ...body, digest: hash(body) };
@@ -95,6 +108,7 @@ export async function readCheckpoints(
   dialect?: DialectName,
 ) {
   const points = new Map<string, Schema>();
+  const graph = dependencyGraph(files);
   const prefix = createHash('sha256').update('[');
   for (const [i, file] of files.entries()) {
     if (i) prefix.update(',');
@@ -109,16 +123,25 @@ export async function readCheckpoints(
     }
     if (!point || typeof point !== 'object') throw diagnostic('flow_checkpoints_3', file.id);
     const { digest, ...body } = point;
-    if (body.parent !== (files[i - 1]?.id ?? null))
+    if (body.version === 2) {
+      if (!graph.explicit || hash(body.parent) !== hash(graph.parents.get(file.id)))
+        throw diagnostic('dag_conflict');
+    } else if (
+      body.parent !== (files[i - 1]?.id ?? null) ||
+      (graph.explicit && ancestry(graph.parents, [file.id]).size !== i + 1)
+    )
       throw diagnostic('flow_checkpoints_2', file.id, files[i - 1]?.id ?? 'root', body.parent);
     if (
-      body.version !== 1 ||
+      (body.version !== 1 && body.version !== 2) ||
       body.id !== file.id ||
       (dialect && body.dialect !== dialect) ||
       hash(body) !== digest
     )
       throw diagnostic('flow_checkpoints_3', file.id);
-    if (body.prefix !== prefix.copy().update(']').digest('hex'))
+    if (
+      body.prefix !==
+      (body.version === 2 ? graphPrefix(graph, file.id) : prefix.copy().update(']').digest('hex'))
+    )
       throw diagnostic('flow_checkpoints_4', file.id);
     points.set(file.id, fromSnapshot(JSON.stringify(body.snapshot)));
   }

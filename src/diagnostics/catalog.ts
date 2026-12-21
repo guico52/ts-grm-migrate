@@ -12,6 +12,10 @@ export const diagnostics = {
     en: 'Check phase order, before/after assertions and the backfill job.',
     'zh-CN': '请检查阶段顺序、前后断言及回填任务。',
   },
+  dag_conflict: {
+    en: 'Conflicting branch snapshots or missing common base. Reconcile manually.',
+    'zh-CN': '分支快照冲突或缺少共同基线，请人工核对。',
+  },
   dag_invalid: {
     en: 'Invalid dependency graph. Check parents, cycles and unmerged heads.',
     'zh-CN': '请检查迁移父节点、循环或尚未合并的分支。',
