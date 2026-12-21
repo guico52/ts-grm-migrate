@@ -1,0 +1,41 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tgm-backend
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: tgm-backend
+  template:
+    metadata:
+      labels:
+        app: tgm-backend
+    spec:
+      containers:
+        - name: api
+          image: localhost/tgm-local-92:a
+          imagePullPolicy: Never
+          env:
+            - name: FRAMEWORK
+              value: express
+            - name: EXPECTED_DATABASE
+              value: tasks
+            - name: APPROVED_PLAN
+              value: "REPLACE_WITH_REVIEWED_DIGEST"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: tgm-database
+                  key: url
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 3000
+            periodSeconds: 2
+            failureThreshold: 3

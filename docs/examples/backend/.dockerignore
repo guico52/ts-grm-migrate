@@ -1,0 +1,10 @@
+*
+!node_modules
+!node_modules/**
+!package.json
+!server.mjs
+!ts-grm-migrate.config.mjs
+!model.mjs
+!migrations
+!migrations/**
+!review.json.verified.json
