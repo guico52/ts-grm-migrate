@@ -11,11 +11,12 @@ export async function historicalSchema(dir: string, dialect: DialectName, id: st
   const { points } = await new FileMigrationStore(dir, dialect).loadHistory();
   const schema = points.get(id);
   if (!schema) throw diagnostic('flow_workflow_13', id);
+  const server = new ServerSql('mssql', '');
   const quote =
     dialect === 'mysql'
       ? quoteMysqlIdentifier
       : dialect === 'mssql'
-        ? new ServerSql('mssql', '').identifier
+        ? server.identifier.bind(server)
         : quoteIdentifier;
   const types = schema.tables
     .map(

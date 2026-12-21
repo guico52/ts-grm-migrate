@@ -324,6 +324,26 @@ for (const dialect of ['postgres', 'mysql', 'mssql', 'oracle'] as const) {
               ).rejects.toThrow(/timeout/);
             }
             expect((await sql('select shade from probe')).rows[0]?.shade).toBe('red');
+            await sql("insert into probe values (2,'red')");
+            await expect(
+              db.executeStatements(
+                ['create unique index concurrently broken on probe(shade)'],
+                undefined,
+                { transaction: 'off' },
+              ),
+            ).rejects.toThrow();
+            const { onlineIndexes } = await import('../src/evolution');
+            await expect(
+              onlineIndexes({ changes: [], destructive: [] }, dialect, db),
+            ).rejects.toThrow('invalid indexes');
+            await sql('drop index broken');
+            await sql('delete from probe where id=2');
+            await db.executeStatements(
+              ['create unique index concurrently broken on probe(shade)'],
+              undefined,
+              { transaction: 'off' },
+            );
+            expect(await onlineIndexes({ changes: [], destructive: [] }, dialect, db)).toEqual([]);
           } else if (dialect === 'mysql') {
             await sql(
               'create table probe(id int primary key, name varchar(40) character set utf8mb4 collate utf8mb4_bin) engine=InnoDB',
@@ -366,6 +386,28 @@ for (const dialect of ['postgres', 'mysql', 'mssql', 'oracle'] as const) {
             const [probe] = await tables();
             expect(probe?.columns[0]?.autoIncrement).toBe(true);
             expect(probe?.columns[1]?.defaultConstraint).toBe('df_probe');
+            const { mkdtemp, rm } = await import('node:fs/promises');
+            const { tmpdir } = await import('node:os');
+            const { join } = await import('node:path');
+            const { checkpoint, publishCheckpoint } = await import('../src/checkpoints');
+            const { historicalSchema } = await import('../src/historical');
+            const dir = await mkdtemp(join(tmpdir(), 'tgm-past-'));
+            try {
+              const ddl =
+                'create table dbo.probe(id int identity primary key, n int constraint df_probe default 1);';
+              const point = checkpoint(
+                [{ id: 'one', sortKey: 'one', sql: ddl, checksum: checksumOf(ddl) }],
+                dialect,
+                { tables: [probe!] },
+              );
+              await publishCheckpoint(dir, point, ddl);
+              await sql('insert into dbo.probe(n) values (42)');
+              const past = await historicalSchema(dir, dialect, 'one');
+              expect(await past.connect(db).select('probe', ['n'], { id: 1 })).toEqual([{ n: 42 }]);
+              await sql('delete from dbo.probe');
+            } finally {
+              await rm(dir, { recursive: true, force: true });
+            }
             await sql('create schema other');
             await sql('create table other.child(n int)');
             await sql(

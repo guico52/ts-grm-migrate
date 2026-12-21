@@ -58,6 +58,10 @@ it('separates project history, ignores unrelated tables and preserves references
 it('rejects ambiguous ownership and foreign destructive statements', () => {
   expect(() => ownership({ project: { id: 'bad', owned: ['A'], references: ['a'] } })).toThrow();
   for (const sql of [
+    'create unique index ix on B(n)',
+    'create index ix on other.A(n)',
+    'copy B from stdin',
+    'merge B using A on 1=1 when matched then delete',
     'drop table A,B',
     'drop table other.A',
     'delete from B',

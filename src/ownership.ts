@@ -45,6 +45,7 @@ export function checkOwnership(
   inbound = new Set<string>(),
 ) {
   const tokens = sqlTokens(sql, dialect);
+  let indexTarget = false;
   if (
     /\/\*(?:M)?!/i.test(sql) ||
     /\b(?:DROP|ALTER) INDEX\b|\bRENAME (?:TABLE|TO)\b/i.test(tokens.join(' '))
@@ -52,18 +53,23 @@ export function checkOwnership(
     throw diagnostic('ownership_invalid');
   const unquote = (v: string) => v.replace(/^(?:"(.*)"|`(.*)`|\[(.*)\])$/, '$1$2$3');
   for (const [i, token] of tokens.entries()) {
+    if (token === ';') indexTarget = false;
+    if (/^INDEX$/i.test(token)) indexTarget = true;
+    const onIndex = indexTarget && /^ON$/i.test(token);
+    if (onIndex) indexTarget = false;
     if (
-      /^(EXEC|EXECUTE|CALL|DO|PREPARE|ATTACH|TRUNCATE|GRANT|REVOKE|PROCEDURE|FUNCTION|TRIGGER|VIEW|SCHEMA|DATABASE)$/i.test(
+      /^(EXEC|EXECUTE|CALL|DO|PREPARE|ATTACH|MERGE|REPLACE|COPY|TRUNCATE|GRANT|REVOKE|PROCEDURE|FUNCTION|TRIGGER|VIEW|SCHEMA|DATABASE)$/i.test(
         token,
       )
     )
       throw diagnostic('ownership_invalid');
     if (
-      !/^(TABLE|UPDATE|INTO|REFERENCES|FROM)$/i.test(token) ||
+      (!onIndex && !/^(TABLE|UPDATE|INTO|REFERENCES|FROM)$/i.test(token)) ||
       /^ON$/i.test(tokens[i - 1] ?? '') ||
       (token.toUpperCase() === 'FROM' && tokens[i - 1]?.toUpperCase() !== 'DELETE')
     )
       continue;
+    if (/^UPDATE$/i.test(token) && /^DO$/i.test(tokens[i - 1] ?? '')) continue;
     let j = i + 1;
     while (/^(IF|NOT|EXISTS|ONLY)$/i.test(tokens[j] ?? '')) j++;
     if (tokens[j + 1] === '.') {
