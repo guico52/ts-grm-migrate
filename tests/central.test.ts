@@ -170,3 +170,26 @@ it('serializes workers, discards stale work, retries conditional updates and bui
     await rm(root, { recursive: true, force: true });
   }
 });
+it('blocks dependents while unrelated database modules still generate', async () => {
+  const { runModules, developerConfig } = await import('../src/modules');
+  const result = await runModules(
+    [
+      { id: 'b', cwd: 'tests', dependsOn: ['a'] },
+      { id: 'a', cwd: 'src' },
+      { id: 'c', cwd: 'scripts' },
+    ],
+    async (_, id) => {
+      if (id === 'a') throw Error('secret');
+      return true;
+    },
+  );
+  expect(result).toEqual({ a: 'failed', b: 'blocked', c: 'ok' });
+  const config = {
+    dialect: 'sqlite' as const,
+    database: { file: 'shared.db' },
+    models: ['model.ts'],
+  };
+  expect(developerConfig(config, 'alice').database.file).not.toBe(
+    developerConfig(config, 'bob').database.file,
+  );
+});

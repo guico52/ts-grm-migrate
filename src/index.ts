@@ -88,6 +88,7 @@ export type {
   ResolveOptions,
 } from './migrator.js';
 export { generateMigrationId, MigrationAbortedError, Migrator, toSqlFile } from './migrator.js';
+export { developerConfig, generateModules, type ModuleTarget, runModules } from './modules.js';
 export {
   enumChanges,
   type NativeObject,
