@@ -38,3 +38,11 @@ kubectl get pods
 Both original replicas should stay ready and the new pod must fail before listening. Add `memo = prop.str(80).nullable();` to Task. Generate a second checkpoint, archive both previous review files outside the build context and regenerate review.json plus its verified file. Review and pin its digest. Build and load tag b. In one manifest update the image, both approval variables where required and FRAMEWORK to fastify. Reapply and wait for two ready replicas. Repeat with nest without changing the database. Query `select id,failed from _migrations order by id` and expect two successful rows. No init container or migration-only image is needed.
 
 The demonstration trusts the reviewed image and uses the database name as a minimal identity check. For production also verify an environment-specific sentinel, use least-privileged credentials and configure signed approvals. Keep contract migrations separate until old writers have retired. Reverting a Deployment never undoes committed DDL.
+
+## Short-lived DDL credentials
+
+The default MODE=startup migrates before listening. To keep DDL credentials out of the serving process, use the same image twice with separate secrets.
+
+1. Run MODE=init with the short-lived migration login. Wait for exit code zero. It never starts an HTTP listener.
+2. Run MODE=serve with a different DATABASE_URL for the application login. Grant only schema usage, read access to the migration history and the necessary application DML. This login must have no CREATE on public and must not own the managed objects. Do not mount the migration secret. The example checks database identity, schema CREATE permission and migration history before listening.
+3. In a disposable database, verify that CREATE TABLE fails with the application credentials and that GET /ready still returns ok. Repeat with a pending migration and confirm the application refuses to start. The example checks a single schema. Audit inherited roles and object-level permissions separately.
