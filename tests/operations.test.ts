@@ -1284,3 +1284,32 @@ it('reads historical fields after model changes and persists backfill controls a
     await second.close();
   }
 });
+it('pins backups, scripts and row assertions before recovery', async () => {
+  const { checksumOf } = await import('../src/store');
+  const forward = 'create table recovered(n integer);insert into recovered values(1);';
+  const restore = 'delete from recovered;';
+  await writeFile(path.join(dir, 'one.sql'), forward);
+  await cli('deploy');
+  const base = path.join(dir, 'rollback');
+  await mkdir(base);
+  await writeFile(path.join(base, 'one.sql'), restore);
+  await writeFile(path.join(base, 'copy'), 'data');
+  await writeFile(
+    path.join(base, 'one.recovery.json'),
+    JSON.stringify({
+      backup: 'copy',
+      sha256: checksumOf('data'),
+      forward: checksumOf(forward),
+      restore: checksumOf(restore),
+      verify: 'select count(*) = 1 as ok from recovered',
+    }),
+  );
+  const { digest } = await cli('rollback', '--preview', '--recovery');
+  expect(digest).toHaveLength(64);
+  const apply = () => cli('rollback', '--recovery', '--digest', digest);
+  await writeFile(path.join(base, 'copy'), 'other');
+  expect((await apply()).ok).toBe(false);
+  await writeFile(path.join(base, 'copy'), 'data');
+  expect((await apply()).ok).toBe(false);
+  expect(db.prepare('select * from recovered').all()).toEqual([{ n: 1 }]);
+});

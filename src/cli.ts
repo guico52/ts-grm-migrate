@@ -58,6 +58,7 @@ const BOOLEAN_FLAGS = new Set([
   'progress-table',
   'init-snapshot',
   'preview',
+  'recovery',
   'markdown',
   'write',
   'merge',
@@ -326,7 +327,7 @@ async function execute(
       'preview',
       'digest',
     ],
-    rollback: ['steps', 'to', 'preview', 'digest'],
+    rollback: ['recovery', 'steps', 'to', 'preview', 'digest'],
     deploy: ['strict', 'require-plan', 'accept-risk'],
     fleet: ['tenants', 'concurrency', 'canary', 'require-plan', 'accept-risk'],
     catalog: ['schemas'],
@@ -482,6 +483,7 @@ async function execute(
           throw diagnostic('rollback_range');
         const executeRollback = () =>
           runtime.migrator.rollback({
+            recovery: flags.has('recovery'),
             steps: steps === undefined ? undefined : Number(steps),
             to,
             digest,
@@ -494,6 +496,7 @@ async function execute(
           summary: {
             preview,
             digest: result.digest,
+            backups: result.backups,
             scripts: result.scripts.map(({ id, checksum }) => ({ id, checksum })),
           },
         });
