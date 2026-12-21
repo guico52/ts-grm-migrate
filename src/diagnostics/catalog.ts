@@ -100,6 +100,10 @@ export const diagnostics = {
     en: 'Review pending SQL before passing --accept-risk {0}.',
     'zh-CN': '请先审查待执行 SQL，再传入 --accept-risk {0}。',
   },
+  rehearsal_invalid: {
+    en: 'Use a historical base, an isolated target, nonempty sample data and a single SELECT assertion.',
+    'zh-CN': '请指定历史基线、隔离目标、非空样本和单条 SELECT 断言。',
+  },
   startup_target: {
     en: 'Startup database identity verification failed.',
     'zh-CN': '启动数据库身份验证未通过。',

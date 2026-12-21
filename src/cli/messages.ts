@@ -6,6 +6,7 @@ const en = {
 Usage: tgm <command> [options]
 
 Commands:
+  rehearse --through ID --fixture FILE --assert FILE --target METHOD   Test an upgrade with sample data
   preflight                    Check existing data and review pending SQL
   fleet --tenants A,B [--concurrency N]   Compare, or deploy with --require-plan
   heads | join [-n name]       List dependency heads or create a merge migration
@@ -159,6 +160,7 @@ const zhCN = {
 用法: tgm <命令> [选项]
 
 命令:
+  rehearse --through ID --fixture FILE --assert FILE --target METHOD   用样本数据演练升级
   preflight                    只读检查存量数据与目标模型的兼容性，审查待执行 SQL
   fleet --tenants A,B [--concurrency N]   环境对账，加 --require-plan 灰度部署
   heads | join [-n name]       列出分支顶点或生成合并迁移

@@ -808,3 +808,30 @@ it('does not classify a lost job connection as unfinished backfill', async () =>
   ).rejects.toBe(lost);
   expect(deploymentFailure(lost, ['001'])).toMatchObject({ state: 'UNKNOWN', committed: ['001'] });
 });
+
+it('rehearses data preservation and assertions without touching the configured database', async () => {
+  await cli('generate', '-n', 'base');
+  const id = (await cli('history')).history[0].id;
+  const fixture = path.join(root, 'seed.sql'),
+    check = path.join(root, 'assert.sql'),
+    upgrade = path.join(dir, 'z.sql');
+  const run = (target = 'memory') =>
+    cli('rehearse', '--target', target, '--through', id, '--fixture', fixture, '--assert', check);
+  await writeFile(fixture, "insert into AUTHOR(ID,NAME) values(1,'sample');");
+  await writeFile(check, "select count(*) as ok from AUTHOR where NAME='updated';");
+  await writeFile(upgrade, "update AUTHOR set NAME='updated';");
+  expect(await run()).toMatchObject({ ok: true, applied: ['z'], driftCount: 0, changed: [] });
+  expect((await run('file')).ok).toBe(false);
+  await writeFile(check, 'select 0 as ok;');
+  expect((await run()).ok).toBe(false);
+  await writeFile(check, 'select 1 as ok;');
+  await writeFile(upgrade, 'delete from AUTHOR;');
+  expect(await run()).toMatchObject({ ok: false, changed: ['AUTHOR'] });
+  await writeFile(upgrade, `-- tgm:requires-data fill ${'b'.repeat(64)}\nselect 1;`);
+  expect(await run()).toMatchObject({ ok: false, diagnostic: 'data_required' });
+  await writeFile(fixture, "attach database 'unwanted' as ext;");
+  expect(await run()).toMatchObject({ ok: false, diagnostic: 'rehearsal_invalid' });
+  await writeFile(fixture, 'delete from _migrations;');
+  expect((await run()).ok).toBe(false);
+  expect(db.prepare("select name from sqlite_master where type='table'").all()).toEqual([]);
+});

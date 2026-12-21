@@ -57,6 +57,7 @@ export async function actual(
 
 export const workflowCommands = [
   'preflight',
+  'rehearse',
   'reverse',
   'review',
   'ci',
@@ -97,6 +98,7 @@ export async function workflow(
   };
   const allowed: Record<string, string[]> = {
     preflight: [],
+    rehearse: ['through', 'fixture', 'assert', 'target'],
     reverse: ['target', 'write'],
     review: [],
     ci: ['target', 'accept-risk'],
@@ -134,6 +136,15 @@ export async function workflow(
     if (base !== undefined && (!flags.has('preview') || typeof base !== 'string'))
       throw diagnostic('flow_workflow_8');
     const { files, points } = await store.loadHistory(base);
+    if (command === 'rehearse') {
+      const { rehearse } = await import('./rehearse.js');
+      const summary = await rehearse(config, cwd, files, flags);
+      log(JSON.stringify(summary));
+      report?.({ summary, reason: 'risk' });
+      return summary.changed.length || summary.driftCount || summary.unverifiedBaseJobs.length
+        ? 1
+        : 0;
+    }
     const graphInfo = dependencyGraph(files);
     if (command === 'heads') {
       const summary = {

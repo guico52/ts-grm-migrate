@@ -215,3 +215,7 @@ await app.listen(3000);
 启动前须预建服务端 Schema。执行待处理 SQL 前在锁内对比受管表与已应用快照。存量表需显式接管，缺失快照需先补齐。生产部署建议传入可信的只读回调 `verifyTarget: async ({query}) => …`，从实际连接核对项目、环境与实例标识，和外部部署配置一致才返回 true。重启时也会检查。标识应独立于可克隆的业务数据，单靠结构无法区分同构环境。启用回调后 SQLite 文件必须预先存在。
 
 查看 `StartupMigrationError.recovery` 或 `deploy --json` 执行异常时的 `failure`。其中 `committed` 只列出本次确认提交的节点。遇到 `WAITING_FOR_DATA` 时，在启动流程外完成指定任务。回填完成后或遇到 `WAITING_FOR_APPROVAL` 时，重新生成、验证并审批待执行计划。遇到 `FAILED`、`PARTIALLY_APPLIED` 或 `UNKNOWN`，先核对历史和实际数据库，再决定如何恢复。连接中断不代表已回滚。
+
+### 带样本数据演练升级
+
+`tgm rehearse --target memory --through 001 --fixture seed.sql --assert check.sql --json` 先重放 001 及其祖先，导入脱敏样本，再部署剩余文件。SQLite 用 memory，服务端数据库用 docker 或 podman。演练从历史重建，不复制线上库。迁移、样本及断言只可使用可信 SQL。样本须填充至少一张受管表。断言用单条 SELECT 返回一行，ok 为 1，例如 `SELECT COUNT(*) AS ok FROM users WHERE id = 1 AND active = 1`。原表行数变化、结构漂移、历史回填未验证或断言失败均返回非零。待执行迁移需要的回填必须已有完成记录，演练不会代跑任务。
