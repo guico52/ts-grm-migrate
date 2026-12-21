@@ -342,3 +342,37 @@ it('fails closed for unknown SQL and out of order phase gates', async () => {
   expect((await cli('deploy')).diagnostic).toBe('phase_order');
   expect(await cli('reverse')).toMatchObject({ manual: true, data: 'unknown' });
 });
+it('compacts generated structure, keeps DML and safely bridges a partial deployment', async () => {
+  await cli('generate', '-n', 'base');
+  await cli('deploy');
+  db.exec("insert into AUTHOR(ID,NAME) values(1,'kept')");
+  const source = await readFile(config, 'utf8');
+  config = path.join(root, 'second.mjs');
+  await writeFile(
+    config,
+    `${source.replace('export default ', 'export default {metadata:{AUTHOR:{indexes:[{name:"age_ix",columns:["AGE"]}]}},...')}}`,
+  );
+  const second = await cli('generate', '-n', 'index');
+  await writeFile(path.join(dir, 'zz.sql'), "insert into AUTHOR(ID,NAME) values(2,'seed');");
+  const out = path.join(root, 'compact');
+  const args = ['squash', '--mode', 'schema', '--target', 'memory', '--out', out];
+  expect((await cli(...args)).ok).toBe(false);
+  expect(await cli(...args, '--through', second.migrationId)).toMatchObject({
+    ok: true,
+    remaining: 1,
+  });
+  const compact = (await readFile(config, 'utf8')).replace(
+    JSON.stringify(dir),
+    JSON.stringify(out),
+  );
+  config = path.join(root, 'compact.mjs');
+  await writeFile(config, compact);
+  expect((await cli('deploy')).ok).toBe(false);
+  expect((await cli('transition', '--other', dir, '--preview')).pending).toHaveLength(1);
+  expect((await cli('transition', '--other', dir)).applied).toEqual([second.migrationId]);
+  expect((await cli('deploy')).applied).toEqual(['zz']);
+  expect(db.prepare('select NAME from AUTHOR order by ID').pluck().all()).toEqual(['kept', 'seed']);
+  config = path.join(root, 'fresh.mjs');
+  await writeFile(config, compact.replace('db.sqlite', 'fresh.sqlite'));
+  expect((await cli('deploy', '--strict')).applied).toHaveLength(2);
+});

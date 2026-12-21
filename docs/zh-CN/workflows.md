@@ -159,3 +159,5 @@ CREATE TABLE tgm_progress (
 `reverse` 评估末尾快照，未知 SQL 和可能丢数据的操作需人工审核。对可精确重建的普通索引等操作，使用 `reverse --target memory --write` 在隔离库正向重放并执行逆向 SQL，双向对账成功才新建回退文件。服务端指定 docker 或 podman。仍需按 rollback 流程预览和审批。
 
 `plan --online` 读取版本并提供在线 DDL 候选，不自动执行或承诺无锁。按同一标识依次使用 SQL 文件头 `-- tgm:phase names expand`、dual-write、backfill、validate、contract。每阶段必须提供 before 和 after 数据库断言，backfill 还须 requires-data。双写、旧应用下线等应用状态由团队通过可信数据库标记和断言确认。只能按顺序追加阶段。
+
+使用 `squash --mode schema --target memory --through ID --out compact` 只压缩可由快照精确重建的连续 DDL 前缀。工具分别在空库重放旧链和直建 SQL，双向比较对象。把压缩点设在第一条手写 SQL 或 DML 之前，后续文件逐个保留。备份原目录。切换到 compact 后，部分已应用的旧库先执行 `transition --other ./old --preview`，复核后去掉 --preview 补齐旧链，再 deploy。该命令会执行旧 SQL，保留原始事务和文件 ID。完整旧库和新库直接 deploy。禁止跨压缩点回退。

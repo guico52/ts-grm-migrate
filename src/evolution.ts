@@ -114,7 +114,7 @@ const versions = {
   sqlite: 'select sqlite_version() as version',
   mssql:
     "select cast(serverproperty('ProductVersion') as varchar(60)) as version,serverproperty('EngineEdition') as edition",
-  oracle: "select version from product_component_version where product like 'Oracle Database%'",
+  oracle: "select version from product_component_version where lower(product) like '%database%'",
 };
 export async function onlinePlan(diff: Diff, dialect: DialectName, db?: SqlQueryable) {
   const info = await db

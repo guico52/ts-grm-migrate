@@ -27,7 +27,7 @@ import {
 } from './runtime.js';
 import { sqlTokens } from './schema/checks.js';
 import type { Schema } from './schema/model.js';
-import { squash } from './squash.js';
+import { squash, transition } from './squash.js';
 import { checksumOf, DEFAULT_HISTORY_TABLE, FileMigrationStore } from './store.js';
 import { createTableMatcher } from './table-filter.js';
 
@@ -58,6 +58,7 @@ export const workflowCommands = [
   'review',
   'ci',
   'graph',
+  'transition',
   'squash',
   'bundle',
   'conflicts',
@@ -93,7 +94,8 @@ export async function workflow(
     reverse: ['target', 'write'],
     review: [],
     ci: ['target', 'accept-risk'],
-    squash: ['through', 'out', 'preview'],
+    transition: ['other', 'preview'],
+    squash: ['through', 'out', 'preview', 'mode', 'target'],
     bundle: ['plan', 'out'],
     conflicts: ['other'],
     rebase: ['other', 'unpublished', 'target'],
@@ -172,8 +174,20 @@ export async function workflow(
       report?.({ summary });
       return 0;
     }
+    if (command === 'transition') {
+      const summary = await transition(
+        config,
+        cwd,
+        files,
+        flags.get('other'),
+        flags.has('preview'),
+      );
+      log(JSON.stringify(summary));
+      report?.({ summary });
+      return 0;
+    }
     if (command === 'squash') {
-      const summary = await squash(files, points, dialect, cwd, flags);
+      const summary = await squash(files, points, config, cwd, flags);
       log(JSON.stringify(summary));
       report?.({ summary });
       return 0;

@@ -15,7 +15,8 @@ Commands:
   data --id ID --script file.mts --lockfile path [--batches N] [--inputs DIR] [--preview | --digest SHA256]  Resume data migration
   conflicts --other DIR        Inspect branch overlap. rebase --other DIR --unpublished --target METHOD
   bundle --plan FILE --out DIR  Package verified SQL and runtime
-  squash [--through ID]        Compact SQL history (--preview or --out DIR)
+  transition --other DIR [--preview]  Finish a verified legacy prefix
+  squash [--mode schema --target METHOD] [--through ID]  Compact SQL history (--preview or --out DIR)
   init --dialect NAME          Scaffold config, model and CI checks
   graph --out FILE.html [--other DIR]   Offline history graph. lint --sarif FILE.sarif
   create -n <name> [--rollback] [--progress-table] Create SQL and optional manual recovery file
@@ -161,7 +162,8 @@ const zhCN = {
   data --id ID --script file.mts --lockfile path [--batches N] [--inputs DIR] [--preview | --digest SHA256]  继续数据迁移
   conflicts --other DIR        分支冲突检查。rebase --other DIR --unpublished --target METHOD
   bundle --plan FILE --out DIR  打包已验证 SQL 和运行时
-  squash [--through ID]        压缩历史（--preview 或 --out DIR）
+  transition --other DIR [--preview]  完成已校验的旧迁移前缀
+  squash [--mode schema --target METHOD] [--through ID]  压缩历史（--preview 或 --out DIR）
   init --dialect NAME          生成配置、模型和 CI 示例
   graph --out FILE.html [--other DIR]   离线历史图。lint --sarif FILE.sarif
   create -n <name> [--rollback] [--progress-table] 创建 SQL 和可选的手工回退文件
