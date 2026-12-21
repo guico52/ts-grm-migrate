@@ -1391,3 +1391,44 @@ it('bounds metric labels and isolates optional export errors', async () => {
   expect(outputs.join('')).not.toMatch(/one|two|secret|target|actor|tenant/);
   expect(outputs[0]).toContain('tgm_last_duration_seconds{operation="deploy"}');
 });
+it('uses the database collation for keyed batches and notices late writes on verification', async () => {
+  const { createRuntime } = await import('../src/index');
+  const settings = JSON.parse((await readFile(config, 'utf8')).slice('export default '.length));
+  db.exec(
+    "create table tgm_progress(job_id text primary key,digest text,position_value integer,finished integer,position_key text);create table source(k text collate nocase primary key,seen integer default 0);insert into source(k) values ('a'),('B')",
+  );
+  const runtime = await createRuntime(settings, process.cwd());
+  const delays: number[] = [];
+  try {
+    const job: import('../src/data').DataJob = {
+      id: 'ordered',
+      keyed: true,
+      limit: 2,
+      digest: 'b'.repeat(64),
+      batch: async (tx, key) => {
+        const rows = (
+          await tx.query('select k from source where k>? order by k limit 1', [key?.[0] ?? ''])
+        ).rows;
+        if (!rows.length) return null;
+        await tx.query('update source set seen=1 where k=?', [rows[0]!.k]);
+        return [String(rows[0]!.k)];
+      },
+      ordered: async (tx, prev, next) =>
+        (await tx.query('select ? collate nocase < ? as ok', [prev[0], next[0]])).rows[0]?.ok === 1,
+      delay: (_, n) => {
+        delays.push(n);
+        return 0;
+      },
+      verify: async (tx) => !(await tx.query('select 1 from source where seen=0')).rows.length,
+    };
+    expect((await runtime.migrator.data(job)).cursor).toBe(2);
+    expect(delays).toEqual([1]);
+    db.exec("insert into source(k) values ('0')");
+    await expect(runtime.migrator.data(job)).rejects.toThrow();
+    expect(db.prepare('select finished from tgm_progress').get()).toEqual({ finished: 0 });
+    db.exec('update source set seen=1 where seen=0');
+    expect((await runtime.migrator.data(job)).done).toBe(true);
+  } finally {
+    await runtime.close();
+  }
+});

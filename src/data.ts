@@ -29,19 +29,17 @@ function validateKey(key: CursorKey, previous: CursorKey | null, custom = false)
   const i = key.findIndex((v, i) => v !== previous[i]);
   if (i < 0 || (!custom && key[i]! <= previous[i]!)) throw diagnostic('data_invalid');
 }
-export interface DataJob {
+export type DataJob = ({ keyed: true; batch: KeyBatch } | { keyed?: false; batch: DataBatch }) & {
   control?: 'pause' | 'resume' | 'cancel';
   signal?: AbortSignal;
   ordered?: (db: SqlQueryable, previous: CursorKey, next: CursorKey) => Promise<boolean>;
   verify?: (db: SqlQueryable) => Promise<boolean>;
   delay?: (durationMs: number, batches: number) => number;
   delayMs?: number;
-  keyed?: boolean;
   id: string;
   digest: string;
-  batch: DataBatch;
   limit: number;
-}
+};
 export const progressSQL =
   'create table tgm_progress(job_id varchar(80) not null primary key,digest varchar(64) not null,position_value decimal(18,0) not null,finished int not null);';
 
@@ -173,7 +171,7 @@ export async function runBatches(
   job: DataJob,
   metrics?: import('./telemetry.js').Metrics,
 ) {
-  const { id, digest, batch, limit } = job;
+  const { id, digest, limit } = job;
   if (
     !Number.isSafeInteger(limit) ||
     limit < 1 ||
@@ -186,7 +184,7 @@ export async function runBatches(
     done = false,
     cursor = 0;
   let key: CursorKey | null = null;
-  const keyed = job.keyed;
+  const { keyed, batch } = job;
   const keyColumn = keyed ? ',position_key' : '';
   let stopped: 'paused' | 'cancelled' | undefined;
   if (job.control !== undefined && !['pause', 'resume', 'cancel'].includes(job.control))
@@ -241,7 +239,7 @@ export async function runBatches(
           );
         return;
       }
-      const nextKey = keyed ? await (batch as unknown as KeyBatch)(tx, key) : null;
+      const nextKey = keyed ? await batch(tx, key) : null;
       if (nextKey !== null) {
         validateKey(nextKey, key, !!job.ordered);
         if (key && job.ordered && (await job.ordered(tx, key, nextKey)) !== true)
@@ -277,7 +275,10 @@ export async function runBatches(
       if (!done && !stopped && batches < limit) {
         const ms = job.delay?.(performance.now() - started, batches) ?? job.delayMs ?? 0;
         if (!Number.isFinite(ms) || ms < 0 || ms > 60000) throw diagnostic('data_invalid');
-        if (ms) await wait(ms);
+        if (ms)
+          await wait(ms, undefined, { signal: job.signal }).catch((error) => {
+            if (error.name !== 'AbortError' || !job.signal?.aborted) throw error;
+          });
       }
     } catch (error) {
       if (
