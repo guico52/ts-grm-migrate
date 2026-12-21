@@ -55,6 +55,7 @@ export { SchemaDiffer } from './differ.js';
 export type { SchemaDrift } from './drift.js';
 // ---- 对账（迁移后确认数据库 == 模型）----------------------------------------
 export { abnormalDrift, describeDiff } from './drift.js';
+export { onlineIndexes, onlinePlan } from './evolution.js';
 export type { MysqlConnectionLike, MysqlPoolLike } from './executor/mysql.js';
 export { MysqlSqlExecutor } from './executor/mysql.js';
 export type { OracleSession } from './executor/oracle.js';

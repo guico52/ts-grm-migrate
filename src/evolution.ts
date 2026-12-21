@@ -203,3 +203,53 @@ export async function onlinePlan(diff: Diff, dialect: DialectName, db?: SqlQuery
   });
   return { version, operations };
 }
+
+// One file per operation. PostgreSQL forbids CONCURRENTLY inside a transaction.
+export async function onlineIndexes(diff: Diff, dialect: DialectName, db: SqlQueryable) {
+  const { version, operations } = await onlinePlan(diff, dialect, db);
+  const pg = dialect === 'postgres';
+  if (
+    !(
+      (pg && version?.split('.')[0] === '17') ||
+      (dialect === 'mysql' && /^8\.4(?:\.|$)/.test(version ?? ''))
+    )
+  )
+    throw Error('Unverified online DDL version');
+  const quote = (v: string) => {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(v)) throw Error('Unsupported online identifier');
+    return pg ? `"${v}"` : `\`${v}\``;
+  };
+  const checks = pg
+    ? [
+        'select count(*) as n from pg_locks where not granted and database=(select oid from pg_database where datname=current_database())',
+        'select count(*) as n from pg_index i join pg_class c on c.oid=i.indexrelid where not i.indisvalid and c.relnamespace=current_schema()::regnamespace',
+      ]
+    : [
+        "select count(*) as n from performance_schema.metadata_locks where object_schema=database() and lock_status='PENDING'",
+      ];
+  for (const sql of checks)
+    if (Number((await db.query(sql)).rows[0]?.n) !== 0)
+      throw Error('Resolve lock waits or invalid indexes before retry');
+  return diff.changes.flatMap((c, i) => {
+    if (
+      c.kind !== 'ALTER_TABLE' ||
+      operations[i]?.rewrite !== 'index-build' ||
+      operations[i]?.candidate === 'manual'
+    )
+      throw Error('Separate table rewrites from online indexes');
+    return c.indexes.map(({ index }) => {
+      if (index.predicate || index.implicit || !index.columns.length)
+        throw Error('Unsupported online index');
+      const prefix = index.unique ? 'unique ' : '';
+      const target = quote(c.table),
+        key = quote(index.name),
+        cols = index.columns.map(quote).join(', ');
+      return {
+        transaction: false as const,
+        sql: pg
+          ? `-- tgm:transaction off\n-- tgm:lock-timeout 5s\n-- tgm:statement-timeout 30m\ncreate ${prefix}index concurrently ${key} on ${target} (${cols});\n`
+          : `alter table ${target} add ${prefix}index ${key} (${cols}), algorithm=inplace, lock=none;\n`,
+      };
+    });
+  });
+}

@@ -176,6 +176,39 @@ for (const dialect of ['postgres', 'mysql', 'mssql', 'oracle'] as const) {
             await sql(
               'create table native_probe(n int, doubled int generated always as (n*2) stored)',
             );
+            const { onlineIndexes } = await import('../src/evolution');
+            const [file] = await onlineIndexes(
+              {
+                changes: [
+                  {
+                    kind: 'ALTER_TABLE',
+                    table: 'native_probe',
+                    columns: [],
+                    constraints: [],
+                    indexes: [
+                      {
+                        kind: 'ADD_INDEX',
+                        index: {
+                          name: 'plain_idx',
+                          columns: ['n'],
+                          unique: false,
+                          predicate: undefined,
+                        },
+                      },
+                    ],
+                  },
+                ],
+                destructive: [],
+              },
+              dialect,
+              db,
+            );
+            await db.executeStatements([file!.sql], undefined, filePolicy(file!.sql, dialect));
+            await sql(
+              dialect === 'postgres'
+                ? 'drop index plain_idx'
+                : 'drop index plain_idx on native_probe',
+            );
             await sql('create index expr_idx on native_probe ((abs(n)))');
             const native = await introspector.introspect();
             expect(native.tables[0]?.indexes[0]?.expression).toBeTruthy();
@@ -429,3 +462,35 @@ for (const dialect of ['sqlite', 'postgres', 'mysql', 'mssql', 'oracle'] as cons
     180000,
   );
 }
+it('isolates concurrent indexes and blocks retries while locks or invalid indexes remain', async () => {
+  const { onlineIndexes } = await import('../src/evolution');
+  const diff = {
+    changes: [
+      {
+        kind: 'ALTER_TABLE',
+        table: 'probe',
+        columns: [],
+        constraints: [],
+        indexes: ['a', 'b'].map((name) => ({
+          kind: 'ADD_INDEX',
+          index: { name, columns: ['n'], unique: false, predicate: undefined },
+        })),
+      },
+    ],
+    destructive: [],
+  } as import('../src/diff/types').Diff;
+  let invalid = 1;
+  const db = {
+    query: async (sql: string) => ({
+      rows: [{ server_version: '17.5', n: sql.includes('pg_index') ? invalid : 0 }],
+    }),
+  };
+  await expect(onlineIndexes(diff, 'postgres', db)).rejects.toThrow('invalid indexes');
+  invalid = 0;
+  const files = await onlineIndexes(diff, 'postgres', db);
+  expect(files).toHaveLength(2);
+  expect(filePolicy(files[0]!.sql, 'postgres')).toMatchObject({
+    transaction: 'off',
+    lockTimeout: 5000,
+  });
+});
