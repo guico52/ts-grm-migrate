@@ -2,7 +2,7 @@ import { validateAllowDropTables } from './config.js';
 import { type DataJob, replayRequirements, requireData, runBatches } from './data.js';
 import { SqliteDdlGenerator } from './ddl/sqlite.js';
 import type { DdlGenerator } from './ddl.js';
-import { assertLinearPrefix, dependencyGraph } from './dependencies.js';
+import { assertLinearPrefix, dependencyGraph, historyState } from './dependencies.js';
 import { asError, DiagnosticAggregateError, diagnostic, formatError } from './diagnostics/error.js';
 import type { Diff } from './diff/types.js';
 import { SchemaDiffer } from './differ.js';
@@ -460,13 +460,14 @@ export class Migrator {
 
     const graph = dependencyGraph(files);
     if (graph.explicit) {
-      for (const row of applied)
-        if (graph.parents.get(row.id)?.some((p) => !appliedById.has(p)))
-          throw diagnostic('dag_invalid');
+      const state = historyState(
+        files,
+        applied.map((a) => a.id),
+      );
       return {
         files: graph.files,
-        applied,
-        pending: graph.files.filter((f) => !appliedById.has(f.id)),
+        applied: state.applied.map((f) => appliedById.get(f.id)!),
+        pending: state.pending,
       };
     }
     let gap: string | undefined;

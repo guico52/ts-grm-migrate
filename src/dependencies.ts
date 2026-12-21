@@ -63,3 +63,33 @@ export function assertLinearPrefix(
   const ids = new Set(applied.map((a) => a.id));
   if (files.slice(0, ids.size).some((f) => !ids.has(f.id))) throw diagnostic('dag_prefix');
 }
+
+export function ancestry(parents: ReadonlyMap<string, string[]>, tips: readonly string[]) {
+  const result = new Set<string>(),
+    stack = [...tips];
+  while (stack.length) {
+    const id = stack.pop()!;
+    if (result.has(id)) continue;
+    const deps = parents.get(id);
+    if (!deps) throw diagnostic('dag_invalid');
+    result.add(id);
+    stack.push(...deps);
+  }
+  return result;
+}
+
+export function historyState(files: readonly MigrationFile[], ids: readonly string[]) {
+  const graph = dependencyGraph(files);
+  const seen = new Set(ids);
+  if (seen.size !== ids.length || ancestry(graph.parents, ids).size !== ids.length)
+    throw diagnostic('dag_invalid');
+  const applied = graph.files.filter((f) => seen.has(f.id));
+  const heads = new Set(applied.map((f) => f.id));
+  for (const f of applied) for (const parent of graph.parents.get(f.id)!) heads.delete(parent);
+  return {
+    applied,
+    heads: [...heads],
+    pending: graph.files.filter((f) => !seen.has(f.id)),
+    parents: graph.parents,
+  };
+}
