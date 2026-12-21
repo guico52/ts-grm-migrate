@@ -33,7 +33,7 @@ export async function replayTarget<T>(
     const dataRequirements = new Set<string>();
     // Disposable replay has no production identity and cannot use production permissions.
     const runtime = await createRuntime(
-      { ...fresh, writePolicy: undefined, verifyTarget: undefined },
+      { ...fresh, signedApproval: undefined, writePolicy: undefined, verifyTarget: undefined },
       cwd,
     );
     try {
@@ -109,7 +109,13 @@ export async function replayTarget<T>(
       if (!schema || !/^[A-Z][A-Z0-9_]{0,29}$/.test(schema) || ['SYS', 'SYSTEM'].includes(schema))
         throw diagnostic('flow_replay_7');
       const db = await createRuntime(
-        { ...fresh, writePolicy: undefined, verifyTarget: undefined, schema: 'SYSTEM' },
+        {
+          ...fresh,
+          signedApproval: undefined,
+          writePolicy: undefined,
+          verifyTarget: undefined,
+          schema: 'SYSTEM',
+        },
         cwd,
       );
       try {

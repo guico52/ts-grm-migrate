@@ -214,6 +214,7 @@ export async function workflow(
     if (command === 'bundle') {
       if (
         config.deploymentPolicy ||
+        config.signedApproval !== undefined ||
         config.writePolicy !== undefined ||
         config.verifyTarget !== undefined
       )

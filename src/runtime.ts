@@ -117,7 +117,10 @@ export async function createRuntime(
     );
   }
 
-  const guarded = config.writePolicy !== undefined || config.verifyTarget !== undefined;
+  const guarded =
+    config.signedApproval !== undefined ||
+    config.writePolicy !== undefined ||
+    config.verifyTarget !== undefined;
   const connection = await createConnection(
     dialect,
     config,
@@ -308,6 +311,28 @@ async function assembleRuntime(
     : tools.targetSchema;
   const migrator = new Migrator({
     metrics: options.metrics,
+    signedApproval: config.signedApproval,
+    checkApproval: config.signedApproval
+      ? async (files, applied) => {
+          const { verifyApproval } = await import('./approval.js');
+          const { deploymentGuard } = await import('./workflow.js');
+          const { manifestPath } = await import('./manifest.js');
+          const scope = config.signedApproval!;
+          const { digest, expiresAt } = await verifyApproval(scope, cwd);
+          const guard = deploymentGuard(
+            config,
+            cwd,
+            runtime,
+            manifestPath(cwd, scope.planFile),
+            digest,
+            async (actual) => {
+              if (actual !== digest) throw diagnostic('approval_invalid');
+            },
+          );
+          await guard(files, applied.length, applied);
+          if (expiresAt <= Date.now()) throw diagnostic('approval_invalid');
+        }
+      : undefined,
     deploymentPolicy: config.deploymentPolicy,
     writePolicy: config.writePolicy,
     verifyTarget: config.verifyTarget,
@@ -330,7 +355,7 @@ async function assembleRuntime(
     ...(options.driftLanguage != null ? { driftLanguage: options.driftLanguage } : {}),
   });
 
-  return {
+  const runtime: Runtime = {
     migrator,
     introspector,
     executor,
@@ -338,6 +363,7 @@ async function assembleRuntime(
     ddl,
     close: () => connection.close(),
   };
+  return runtime;
 }
 
 /** 连接池：查询 / 借连接 + 释放 */

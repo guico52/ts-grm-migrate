@@ -1,5 +1,9 @@
 /** 成对的中英诊断模板。路径、SQL、标识符等取值不做翻译。 */
 export const diagnostics = {
+  approval_invalid: {
+    en: 'A valid deploy approval and a trusted target check are required.',
+    'zh-CN': '请提供有效的部署签名审批和可信目标检查。',
+  },
   audit_invalid: {
     en: 'Cannot verify or append the audit log. Check the trusted digest and inspect the database before retrying.',
     'zh-CN': '无法验证或追加审计日志，请核对可信摘要，重试前检查数据库。',

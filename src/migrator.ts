@@ -55,6 +55,10 @@ import {
   type WriteOperation,
 } from './write-policy.js';
 export interface MigratorOptions extends WriteGuards {
+  readonly checkApproval?: (
+    files: readonly MigrationFile[],
+    applied: readonly string[],
+  ) => Promise<void>;
   readonly source?: WriteContext['source'];
   readonly tenant?: string;
   readonly schema?: string;
@@ -267,62 +271,74 @@ export class Migrator {
       ids: readonly string[],
     ) => Promise<void>,
   ): Promise<DeployResult> {
-    return await this._withLocks('deploy', !preflight, async () => {
-      const { files, pending, applied } = await this._validatedHistory();
-      if (dependencyGraph(files).heads.length > 1) throw diagnostic('dag_invalid');
+    return await this._withLocks(
+      'deploy',
+      !preflight && this._options.signedApproval === undefined,
+      async () => {
+        const { files, pending, applied } = await this._validatedHistory();
+        if (dependencyGraph(files).heads.length > 1) throw diagnostic('dag_invalid');
 
-      checkPhases(files.map((f) => filePolicy(f.sql, this._options.ddl.dialect)));
-      const jobs = new Map<string, string>();
-      for (const file of files) {
-        const required = filePolicy(file.sql, this._options.ddl.dialect).requiresData;
-        if (!required) continue;
-        if (jobs.has(required.id) && jobs.get(required.id) !== required.digest)
-          throw diagnostic('data_changed');
-        jobs.set(required.id, required.digest);
-      }
-      const policy = this._options.deploymentPolicy;
-      if (policy) {
-        const { reviewFile } = await import('./review.js');
-        for (const file of pending) {
-          const dialect = this._options.ddl.dialect;
-          const { id, checksum, statements } = reviewFile(file, dialect);
-          try {
-            if (
-              (await policy(
-                Object.freeze({
-                  version: 1,
-                  dialect,
-                  id,
-                  checksum,
-                  statements: Object.freeze(statements),
-                }),
-              )) !== true
-            )
+        checkPhases(files.map((f) => filePolicy(f.sql, this._options.ddl.dialect)));
+        const jobs = new Map<string, string>();
+        for (const file of files) {
+          const required = filePolicy(file.sql, this._options.ddl.dialect).requiresData;
+          if (!required) continue;
+          if (jobs.has(required.id) && jobs.get(required.id) !== required.digest)
+            throw diagnostic('data_changed');
+          jobs.set(required.id, required.digest);
+        }
+        const policy = this._options.deploymentPolicy;
+        if (policy) {
+          const { reviewFile } = await import('./review.js');
+          for (const file of pending) {
+            const dialect = this._options.ddl.dialect;
+            const { id, checksum, statements } = reviewFile(file, dialect);
+            try {
+              if (
+                (await policy(
+                  Object.freeze({
+                    version: 1,
+                    dialect,
+                    id,
+                    checksum,
+                    statements: Object.freeze(statements),
+                  }),
+                )) !== true
+              )
+                throw diagnostic('policy_denied');
+            } catch {
               throw diagnostic('policy_denied');
-          } catch {
-            throw diagnostic('policy_denied');
+            }
           }
         }
-      }
-      if (preflight) {
-        await preflight(
-          files,
-          applied.length,
-          applied.map((a) => a.id),
-        );
-        if (pending.length) await this._options.history.ensureTable();
-      }
-      const appliedNow: Array<string> = [];
-      for (const file of pending) {
-        await this._applyOne(file);
-        appliedNow.push(file.id);
-      }
-      return {
-        applied: appliedNow,
-        skipped: files.length - pending.length,
-        drift: await this._describeDrift(),
-      };
-    });
+        if (preflight) {
+          await preflight(
+            files,
+            applied.length,
+            applied.map((a) => a.id),
+          );
+        }
+        if (pending.length && this._options.signedApproval !== undefined) {
+          if (!this._options.checkApproval) throw diagnostic('approval_invalid');
+          await this._options.checkApproval(
+            files,
+            applied.map((a) => a.id),
+          );
+        }
+        if (pending.length && (preflight || this._options.signedApproval !== undefined))
+          await this._options.history.ensureTable();
+        const appliedNow: Array<string> = [];
+        for (const file of pending) {
+          await this._applyOne(file);
+          appliedNow.push(file.id);
+        }
+        return {
+          applied: appliedNow,
+          skipped: files.length - pending.length,
+          drift: await this._describeDrift(),
+        };
+      },
+    );
   }
 
   /**

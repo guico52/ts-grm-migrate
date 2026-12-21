@@ -19,11 +19,19 @@ export type WriteContext = Readonly<{
   schema?: string;
 }>;
 export interface WriteGuards {
+  readonly signedApproval?: import('./approval.js').SignedApproval;
   readonly writePolicy?: (context: WriteContext) => boolean | Promise<boolean>;
   readonly verifyTarget?: (db: SqlQueryable) => Promise<boolean>;
 }
 
 export async function authorizeWrite(guards: WriteGuards, context: WriteContext) {
+  if (
+    guards.signedApproval !== undefined &&
+    (context.operation !== 'deploy' ||
+      typeof guards.verifyTarget !== 'function' ||
+      !guards.signedApproval)
+  )
+    throw diagnostic('approval_invalid');
   if (context.operation === 'seed' && guards.verifyTarget !== undefined)
     throw diagnostic('policy_denied');
   if (guards.writePolicy === undefined) return;

@@ -12,7 +12,7 @@ export function deploymentFailure(error: unknown, applied: readonly string[], cu
       next: 'complete_data_then_replan',
     } as const;
   }
-  if (key === 'plan_changed' || key === 'plan_risk')
+  if (key === 'approval_invalid' || key === 'plan_changed' || key === 'plan_risk')
     return { state: 'WAITING_FOR_APPROVAL', committed, next: 'replan_and_verify' } as const;
   // A failed history marker survives restarts. Without a confirmed rollback we
   // cannot tell whether the last statement committed.

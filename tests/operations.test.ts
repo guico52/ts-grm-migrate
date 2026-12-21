@@ -907,3 +907,68 @@ it('pins policy to the operation and verifies identity before SDK and startup wr
   }
   expect(db.prepare("select name from sqlite_master where type='table'").all()).toEqual([]);
 });
+
+it('binds a signed approval to the exact verified plan, actor, target and policy before any write', async () => {
+  const { generateKeyPairSync, sign } = await import('node:crypto');
+  const { migrateOnStart, approvalPayload, createRuntime } = await import('../src/index');
+  const settings = JSON.parse((await readFile(config, 'utf8')).slice('export default '.length));
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  await cli('generate', '-n', 'base');
+  const plan = path.join(root, 'signed.json');
+  const { digest } = await cli('plan', '--pending', '--out', plan);
+  expect((await cli('verify', '--target', 'memory', '--plan', plan)).ok).toBe(true);
+  const scope = {
+    project: 'app',
+    environment: 'prod',
+    target: 'db1',
+    actor: 'owner',
+    policyVersion: '3',
+    planFile: `${plan}.verified.json`,
+    approvalFile: path.join(root, 'grant.json'),
+    publicKey: publicKey.export({ format: 'pem', type: 'spki' }).toString(),
+  };
+  const grant = (value: string, expiresAt = Date.now() + 60000) =>
+    writeFile(
+      scope.approvalFile,
+      JSON.stringify({
+        digest: value,
+        expiresAt,
+        signature: sign(
+          null,
+          Buffer.from(approvalPayload(scope, value, expiresAt)),
+          privateKey,
+        ).toString('base64'),
+      }),
+    );
+  const start = (change = {}) =>
+    migrateOnStart({
+      config: {
+        ...settings,
+        verifyTarget: async () => true,
+        signedApproval: { ...scope, ...change },
+      },
+    });
+  await grant(digest, Date.now() - 1);
+  await expect(start()).rejects.toMatchObject({ key: 'approval_invalid' });
+  await grant('0'.repeat(64));
+  await expect(start()).rejects.toMatchObject({ key: 'approval_invalid' });
+  await grant(digest);
+  for (const field of ['project', 'environment', 'target', 'actor', 'policyVersion', 'publicKey'])
+    await expect(start({ [field]: 'substituted' })).rejects.toMatchObject({
+      key: 'approval_invalid',
+    });
+  const runtime = await createRuntime({ ...settings, signedApproval: scope }, process.cwd());
+  try {
+    await expect(runtime.migrator.deploy(async () => {})).rejects.toMatchObject({
+      key: 'approval_invalid',
+    });
+    await expect(runtime.migrator.push()).rejects.toMatchObject({ key: 'approval_invalid' });
+  } finally {
+    await runtime.close();
+  }
+  expect(db.prepare("select name from sqlite_master where type='table'").all()).toEqual([]);
+  expect((await start()).applied).toHaveLength(1);
+  expect((await start()).applied).toEqual([]);
+  await writeFile(path.join(dir, 'z.sql'), 'select 1;');
+  await expect(start()).rejects.toMatchObject({ key: 'plan_changed' });
+});

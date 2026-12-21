@@ -140,6 +140,7 @@ export async function deployBundle(
     await readFile(path.join(dir, 'target.json'), 'utf8'),
   );
   const config: MigrateConfig = {
+    signedApproval: guards.signedApproval,
     writePolicy: guards.writePolicy,
     verifyTarget: guards.verifyTarget,
     models: [],

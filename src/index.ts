@@ -13,6 +13,7 @@
  * - migrator.ts       迁移应用器                (apply_migration.rs / apply_migrations.rs)
  */
 
+export { approvalPayload, type SignedApproval } from './approval.js';
 export { deployBundle } from './bundle.js';
 export type { ParsedArgs, RunOptions } from './cli/types.js';
 // ---- CLI ------------------------------------------------------------------

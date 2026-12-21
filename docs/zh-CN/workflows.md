@@ -225,3 +225,9 @@ SQL 审查的 `levels` 与 `statements` 逐项对应。SAFE 表示识别出的�
 ### 限制数据库写入
 
 例如配置 `writePolicy: ({source, operation, tenant}) => source === 'startup' && operation === 'deploy'` 只放行启动部署。仅明确返回 true 才允许写入。其他来源有 cli、sdk、fleet、transition、bundle。操作包含 deploy、dev、push、data、rollback、baseline、resolve、seed。原有 deploymentPolicy 仍逐文件审查。配置中的 verifyTarget 在锁内初始化前核对身份。启用任一防护时须预建 Schema 和 SQLite 文件。外部 seed 无法复用受锁连接，启用 verifyTarget 时禁止执行。构建制品时拒绝丢弃回调，可信调用方可通过 deployBundle 第四个参数传入 writePolicy 与 verifyTarget。隔离重放不使用目标库防护。回调只管理迁移工具操作，原生连接和脚本权限仍需单独限制。
+
+### 生产签名审批
+
+部署配置同时设置 `signedApproval` 和可信的 `verifyTarget`，此模式只允许 deploy 写入。通过制品之外的可信配置提供 project、environment、target、actor、policyVersion 和审批人的 Ed25519 公钥 publicKey（PEM）。verifyTarget 须将 target 与实际实例身份核对。planFile 指向验证后的计划，approvalFile 指向单独的授权文件。相对路径从项目根目录解析，deployBundle 从制品根目录解析。
+
+外部审批服务审核摘要后，使用 Node 的 `sign(null, bytes, privateKey)` 签署 `Buffer.from(approvalPayload(scope, digest, expiresAt))`，保存含 digest、expiresAt（Unix 毫秒）和 signature（base64）的 JSON。授权在过期前只适用于相同待执行状态。克隆库须另行核对外部实例身份。历史改变后需重新审批。后端无需私钥。
