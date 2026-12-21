@@ -268,3 +268,5 @@ SQL 审查的 `levels` 与 `statements` 逐项对应。SAFE 表示识别出的�
 历史任务用 `await historicalSchema(dir, dialect, id)` 加载指定快照，declaration 可写入类型文件，connect(tx).select(table, columns, where) 仅接受历史字段，并绑定筛选参数。无需导入现有模型。
 
 回填通过 migrator.data 的 control 传入 pause、resume 或 cancel，取消后同一 ID 不可恢复。signal 可在批次边界暂停。用 dataStatus(db, dialect, id, total) 查询进度，total 与游标必须使用同一单位。delay 根据批耗时返回 0 到 60000 毫秒，ordered 可通过数据库比较复合游标，verify 在完成事务内检查漏行。runShards 适合独立连接、独立锁和互不重叠的分区，必须检查返回的 verified 并在切换写入前再次核对并发写入。
+
+团队接入、批次部署和故障处理见[运维手册](./operations.md)。
