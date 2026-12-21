@@ -206,7 +206,16 @@ export class Migrator {
 
   async data(job: DataJob) {
     return this._withLocks(false, async () => {
-      await this._validatedHistory();
+      const { files, pending } = await this._validatedHistory();
+      // A declared job may run only at its expansion/contract boundary.
+      const needs = files.filter((file) => {
+        const requirement = filePolicy(file.sql, this._options.ddl.dialect).requiresData;
+        if (requirement?.id !== job.id) return false;
+        if (requirement.digest !== job.digest) throw diagnostic('data_changed');
+        return true;
+      });
+      if (needs.length && !needs.some((f) => f.id === pending[0]?.id))
+        throw diagnostic('data_order', job.id);
       return runBatches(this._options.executor, this._options.ddl.dialect, job);
     });
   }
@@ -230,7 +239,14 @@ export class Migrator {
   ): Promise<DeployResult> {
     return await this._withLocks(!preflight, async () => {
       const { files, pending } = await this._validatedHistory();
-      for (const file of pending) filePolicy(file.sql, this._options.ddl.dialect);
+      const jobs = new Map<string, string>();
+      for (const file of files) {
+        const required = filePolicy(file.sql, this._options.ddl.dialect).requiresData;
+        if (!required) continue;
+        if (jobs.has(required.id) && jobs.get(required.id) !== required.digest)
+          throw diagnostic('data_changed');
+        jobs.set(required.id, required.digest);
+      }
       if (preflight) {
         await preflight(files, files.length - pending.length);
         await this._options.history.ensureTable();

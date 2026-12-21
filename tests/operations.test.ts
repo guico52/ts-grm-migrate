@@ -271,3 +271,43 @@ it('previews inputs without importing code and pins a tree of local helper files
   await writeFile(helper, 'export const finish=2');
   expect((await data()).diagnostic).toBe('data_changed');
 });
+it('binds expansion, pinned batches and contract in order on a real database', async () => {
+  const script = path.join(root, 'backfill.mts');
+  const code =
+    "export default async(tx)=>{await tx.query('insert into items values(42)');return null}";
+  await writeFile(script, code);
+  const job = (...args: string[]) =>
+    cli('data', '--id', 'fill', '--script', script, '--lockfile', 'yarn.lock', ...args);
+  const { digest } = await job('--preview');
+  await writeFile(
+    path.join(dir, '001.sql'),
+    'create table items(n int);create table tgm_progress(job_id text primary key,digest text,position_value integer,finished integer);',
+  );
+  const contract = path.join(dir, '002.sql');
+  await writeFile(
+    contract,
+    `select 1;\n-- tgm:requires-data fill ${digest}\ncreate unique index ix on items(n);`,
+  );
+  expect((await cli('deploy')).diagnostic).toBe('flow_policy_1');
+  await writeFile(
+    contract,
+    `-- tgm:requires-data fill ${digest}\ncreate unique index ix on items(n);`,
+  );
+  expect((await job()).diagnostic).toBe('data_order');
+  expect((await cli('deploy')).diagnostic).toBe('data_required');
+  await writeFile(script, `${code}\n`);
+  expect((await job()).diagnostic).toBe('data_changed');
+  await writeFile(script, code);
+  expect((await job()).done).toBe(true);
+  expect((await cli('deploy')).applied).toEqual(['002']);
+  expect((await job()).diagnostic).toBe('data_order');
+  expect(db.prepare('select * from items').all()).toEqual([{ n: 42 }]);
+});
+it('rejects contradictory digests for one data job before executing either file', async () => {
+  for (const id of ['a', 'b'])
+    await writeFile(
+      path.join(dir, `${id}.sql`),
+      `-- tgm:requires-data fill ${id.repeat(64)}\nselect 1;`,
+    );
+  expect((await cli('deploy')).diagnostic).toBe('data_changed');
+});

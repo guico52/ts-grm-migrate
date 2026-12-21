@@ -32,6 +32,10 @@ export const diagnostics = {
     en: 'Script or dependency lock changed. Restore the pinned inputs before resuming.',
     'zh-CN': '脚本或依赖锁文件已变动，请恢复原始输入后再继续。',
   },
+  data_order: {
+    en: 'Run job {0} only when its dependent migration is next. Check tgm status.',
+    'zh-CN': '仅在下一条待部署迁移依赖任务 {0} 时运行该任务，请检查 tgm status。',
+  },
   data_required: {
     en: 'Complete data job {0} with the required digest before deploying this file. Check tgm_progress and retry deploy.',
     'zh-CN': '请核对 tgm_progress，按指定摘要完成数据任务 {0} 后重新部署此文件。',

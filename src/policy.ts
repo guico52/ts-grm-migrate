@@ -13,9 +13,16 @@ export interface FilePolicy {
 export function filePolicy(sql: string, dialect: DialectName): FilePolicy {
   const policy: FilePolicy = {};
   const seen = new Set<string>();
+  let header = true;
   for (const line of sql.split(/\r?\n/)) {
     if (!line.trim()) continue;
-    if (!/^\s*--/.test(line)) break;
+    if (!/^\s*--/.test(line)) header = false;
+    if (
+      /^\s*--\s*tgm:requires-data\b/i.test(line) &&
+      (!header || !/^\s*--\s*tgm:requires-data\b/.test(line))
+    )
+      throw diagnostic('flow_policy_1');
+    if (!header) continue;
     if (!/^\s*--\s*tgm:/.test(line) || line.startsWith('-- tgm:sqlite-rebuild ')) continue;
     const match = line.match(/^\s*--\s*tgm:([a-z-]+)\s+(.+?)\s*$/);
     if (!match || seen.has(match[1]!)) throw diagnostic('flow_policy_1');
