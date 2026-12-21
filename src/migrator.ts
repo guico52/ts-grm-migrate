@@ -11,7 +11,7 @@ import { isConfirmedRollback, type SqlExecutor } from './executor.js';
 import type { Introspector } from './introspector.js';
 import { acquireProcessLock } from './lock.js';
 import { assertFiles } from './manifest.js';
-import { assertQuery, filePolicy } from './policy.js';
+import { assertQuery, checkPhases, filePolicy } from './policy.js';
 /**
  * Migrator —— 迁移应用器：文件扫描 → 与历史比对 → 按序执行 → 记录。
  *
@@ -239,6 +239,7 @@ export class Migrator {
   ): Promise<DeployResult> {
     return await this._withLocks(!preflight, async () => {
       const { files, pending } = await this._validatedHistory();
+      checkPhases(files.map((f) => filePolicy(f.sql, this._options.ddl.dialect)));
       const jobs = new Map<string, string>();
       for (const file of files) {
         const required = filePolicy(file.sql, this._options.ddl.dialect).requiresData;

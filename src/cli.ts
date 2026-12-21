@@ -51,6 +51,7 @@ const BOOLEAN_FLAGS = new Set([
   'markdown',
   'write',
   'merge',
+  'online',
   'offline',
   'pending',
   'unpublished',

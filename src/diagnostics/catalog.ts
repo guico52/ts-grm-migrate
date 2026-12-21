@@ -1,5 +1,13 @@
 /** 成对的中英诊断模板。路径、SQL、标识符等取值不做翻译。 */
 export const diagnostics = {
+  reverse_manual: {
+    en: 'Manual rollback required. Use adjacent snapshots and an isolated target.',
+    'zh-CN': '需要手工回退。请检查相邻快照和隔离目标。',
+  },
+  phase_order: {
+    en: 'Check phase order, before/after assertions and the backfill job.',
+    'zh-CN': '请检查阶段顺序、前后断言及回填任务。',
+  },
   report_path: {
     en: 'Use a new .html graph or .sarif report path.',
     'zh-CN': '请指定新的 .html 图表或 .sarif 报告路径。',

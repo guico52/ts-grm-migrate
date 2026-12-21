@@ -9,6 +9,7 @@ import { diagnostic } from './diagnostics/error.js';
 import { SchemaDiffer } from './differ.js';
 import { draftBase, loadDraft, saveDraft, withDraftFiles } from './drafts.js';
 import { describeDiff } from './drift.js';
+import { onlinePlan, reverse } from './evolution.js';
 import { acquireProcessLock } from './lock.js';
 import { assertFiles, manifest, manifestPath, matchManifest, writeManifest } from './manifest.js';
 import { nextMigrationId, toSqlFile } from './migrator.js';
@@ -53,6 +54,7 @@ export async function actual(
 }
 
 export const workflowCommands = [
+  'reverse',
   'review',
   'ci',
   'graph',
@@ -88,6 +90,7 @@ export async function workflow(
     return differences.length;
   };
   const allowed: Record<string, string[]> = {
+    reverse: ['target', 'write'],
     review: [],
     ci: ['target', 'accept-risk'],
     squash: ['through', 'out', 'preview'],
@@ -98,7 +101,7 @@ export async function workflow(
     verify: ['target', 'init-snapshot', 'plan'],
     generate: ['name', 'preview', 'from', 'interactive', 'draft'],
     finalize: ['id', 'target'],
-    plan: ['offline', 'pending', 'out'],
+    plan: ['offline', 'pending', 'out', 'online'],
     lint: ['sarif'],
     graph: ['out', 'other'],
     create: ['name', 'rollback', 'progress-table'],
@@ -134,6 +137,24 @@ export async function workflow(
       log(JSON.stringify(summary));
       report?.({ summary, reason: 'conflict' });
       return summary.conflicts.length ? 1 : 0;
+    }
+    if (command === 'reverse') {
+      const { sql, ...summary } = {
+        sql: undefined as string | undefined,
+        ...(await reverse(
+          config,
+          cwd,
+          dir,
+          files,
+          points,
+          flags.get('target'),
+          flags.has('write'),
+        )),
+      };
+      log(JSON.stringify(summary));
+      if (sql) log(sql);
+      report?.({ summary, reason: 'review_required' });
+      return summary.manual ? 1 : 0;
     }
     if (command === 'bundle') {
       const out = flags.get('out');
@@ -336,6 +357,10 @@ export async function workflow(
           config.schema,
           applied,
         );
+        const online = flags.has('online')
+          ? await onlinePlan(diff, dialect, runtime?.executor)
+          : undefined;
+        if (online) log(JSON.stringify(online));
         for (const impact of impacts)
           log(
             `IMPACT ${impact.table} rows≈${impact.estimatedRows ?? 'unknown'} lock=${impact.lock} rewrite=${impact.rewrite} ${impact.advice}`,
@@ -343,6 +368,7 @@ export async function workflow(
         report?.({
           summary: {
             impacts,
+            online,
             risks: risks.map(({ table, count, level }) => ({ table, count, level })),
             changes: diff.changes.map((c) => c.kind),
           },

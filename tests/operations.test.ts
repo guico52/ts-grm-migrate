@@ -315,3 +315,30 @@ it('rejects contradictory digests for one data job before executing either file'
     );
   expect((await cli('deploy')).diagnostic).toBe('data_changed');
 });
+it('round trips an index migration in isolation and never overwrites an undo file', async () => {
+  expect((await cli('generate', '-n', 'base')).ok).toBe(true);
+  const source = await readFile(config, 'utf8');
+  config = path.join(root, 'index.mjs');
+  await writeFile(
+    config,
+    `${source.replace('export default ', 'export default {metadata:{AUTHOR:{indexes:[{name:"age_ix",columns:["AGE"]}]}},...')}}`,
+  );
+  const result = await cli('generate', '-n', 'index');
+  expect(result.changed).toBe(true);
+  const run = () => cli('reverse', '--target', 'memory', '--write');
+  expect(await run()).toMatchObject({ schema: 'reversible', data: 'preserved', verified: true });
+  expect(await readFile(path.join(dir, 'rollback', `${result.migrationId}.sql`), 'utf8')).toMatch(
+    /drop index/i,
+  );
+  expect((await run()).ok).toBe(false);
+  expect((await cli('plan', '--online')).online.version).toBeTruthy();
+  expect(db.prepare('select * from sqlite_master').all()).toHaveLength(0);
+});
+it('fails closed for unknown SQL and out of order phase gates', async () => {
+  await writeFile(
+    path.join(dir, '001.sql'),
+    '-- tgm:phase names contract\n-- tgm:before select 1 as ok\n-- tgm:after select 1 as ok\nselect 1;',
+  );
+  expect((await cli('deploy')).diagnostic).toBe('phase_order');
+  expect(await cli('reverse')).toMatchObject({ manual: true, data: 'unknown' });
+});

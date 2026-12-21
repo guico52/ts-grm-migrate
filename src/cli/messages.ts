@@ -6,6 +6,7 @@ const en = {
 Usage: tgm <command> [options]
 
 Commands:
+  reverse [--target METHOD --write]   Assess and verify rollback for the latest migration
   review                       Check SQL and snapshot against models offline
   ci [--target METHOD]         Review then replay [--accept-risk SHA256]
   doctor                       Check project and database readiness without writes
@@ -18,7 +19,7 @@ Commands:
   init --dialect NAME          Scaffold config, model and CI checks
   graph --out FILE.html [--other DIR]   Offline history graph. lint --sarif FILE.sarif
   create -n <name> [--rollback] [--progress-table] Create SQL and optional manual recovery file
-  plan [--offline]             Preview model SQL and data risks
+  plan [--offline] [--online]             Preview model SQL and data risks
   plan --pending               Review actual pending SQL
   lint                         Review all migration files offline
   generate [-n <name>]         Generate offline SQL and snapshot (--preview or --draft)
@@ -151,6 +152,7 @@ const zhCN = {
 用法: tgm <命令> [选项]
 
 命令:
+  reverse [--target METHOD --write]   分析并验证末尾迁移的反向 SQL
   review                       离线审查 SQL、快照和模型
   ci [--target METHOD]         审查并隔离重放 [--accept-risk SHA256]
   doctor                       只读检查项目、数据库和隔离重放环境
@@ -163,7 +165,7 @@ const zhCN = {
   init --dialect NAME          生成配置、模型和 CI 示例
   graph --out FILE.html [--other DIR]   离线历史图。lint --sarif FILE.sarif
   create -n <name> [--rollback] [--progress-table] 创建 SQL 和可选的手工回退文件
-  plan [--offline]             预览模型 SQL 与数据风险
+  plan [--offline] [--online]             预览模型 SQL 与数据风险
   plan --pending               审查实际待执行 SQL
   lint                         离线检查所有迁移文件
   generate [-n <name>]         离线生成 SQL 和快照（--preview 预览或 --draft 草稿）

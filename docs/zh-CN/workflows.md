@@ -153,3 +153,9 @@ CREATE TABLE tgm_progress (
 在 SQL 文件开头的注释区写入 `-- tgm:requires-data names <64位小写十六进制摘要>`，指定前置任务。进度表缺失、任务未完成或摘要不符时在该文件前停止，不写失败记录。此前文件已提交。完成任务后，重新生成过期计划并部署。空库隔离重放只验证结构，unverifiedDataJobs 列出未验证的数据任务，需另在升级副本验证行值。
 
 同一任务 ID 在整个历史中只能绑定一个摘要。若历史中有该声明，只能在下一条待执行文件依赖此任务时执行回填。先部署扩展阶段，看到 data_required 后执行 data，完成后再部署收紧阶段。不可将指令放在 SQL 正文后。未声明依赖的独立任务仍可单独运行。
+
+### 反向验证与分期变更
+
+`reverse` 评估末尾快照，未知 SQL 和可能丢数据的操作需人工审核。对可精确重建的普通索引等操作，使用 `reverse --target memory --write` 在隔离库正向重放并执行逆向 SQL，双向对账成功才新建回退文件。服务端指定 docker 或 podman。仍需按 rollback 流程预览和审批。
+
+`plan --online` 读取版本并提供在线 DDL 候选，不自动执行或承诺无锁。按同一标识依次使用 SQL 文件头 `-- tgm:phase names expand`、dual-write、backfill、validate、contract。每阶段必须提供 before 和 after 数据库断言，backfill 还须 requires-data。双写、旧应用下线等应用状态由团队通过可信数据库标记和断言确认。只能按顺序追加阶段。

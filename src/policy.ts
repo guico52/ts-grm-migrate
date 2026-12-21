@@ -6,6 +6,7 @@ export interface FilePolicy {
   transaction?: 'off' | 'on';
   lockTimeout?: number;
   statementTimeout?: number;
+  phase?: { id: string; step: string };
   requiresData?: { id: string; digest: string };
   before?: string;
   after?: string;
@@ -18,8 +19,8 @@ export function filePolicy(sql: string, dialect: DialectName): FilePolicy {
     if (!line.trim()) continue;
     if (!/^\s*--/.test(line)) header = false;
     if (
-      /^\s*--\s*tgm:requires-data\b/i.test(line) &&
-      (!header || !/^\s*--\s*tgm:requires-data\b/.test(line))
+      /^\s*--\s*tgm:(?:requires-data|phase)\b/i.test(line) &&
+      (!header || !/^\s*--\s*tgm:(?:requires-data|phase)\b/.test(line))
     )
       throw diagnostic('flow_policy_1');
     if (!header) continue;
@@ -29,7 +30,11 @@ export function filePolicy(sql: string, dialect: DialectName): FilePolicy {
     const key = match[1]!,
       value = match[2]!;
     seen.add(key);
-    if (key === 'requires-data') {
+    if (key === 'phase') {
+      const parts = value.match(/^(\w[\w-]{0,79}) (expand|dual-write|backfill|validate|contract)$/);
+      if (!parts) throw diagnostic('phase_order');
+      policy.phase = { id: parts[1]!, step: parts[2]! };
+    } else if (key === 'requires-data') {
       const data = value.match(/^(\w[\w-]{0,79})\s+([0-9a-f]{64})$/);
       if (!data) throw diagnostic('data_invalid');
       policy.requiresData = { id: data[1]!, digest: data[2]! };
@@ -56,4 +61,17 @@ export async function assertQuery(db: SqlQueryable, sql: string | undefined, pha
   const value = rows[0]?.ok ?? rows[0]?.OK;
   if (rows.length !== 1 || !(value === 1 || value === true || value === '1'))
     throw diagnostic('flow_policy_7', phase);
+}
+
+export function checkPhases(policies: FilePolicy[]) {
+  const order = ['expand', 'dual-write', 'backfill', 'validate', 'contract'];
+  const next = new Map<string, number>();
+  for (const p of policies) {
+    if (!p.phase) continue;
+    const { id, step } = p.phase;
+    const i = next.get(id) ?? 0;
+    if (order[i] !== step || !p.before || !p.after || (step === 'backfill' && !p.requiresData))
+      throw diagnostic('phase_order');
+    next.set(id, i + 1);
+  }
 }

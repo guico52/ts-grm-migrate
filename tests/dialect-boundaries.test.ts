@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { bindConstraintNames } from '../src/checkpoints';
 import { type DataJob, progressSQL, requireData, runBatches } from '../src/data';
 import { MysqlDdlGenerator, SchemaDiffer } from '../src/ddl-entry';
+import { onlinePlan } from '../src/evolution';
 import { splitOracleSql } from '../src/executor/oracle';
 import { assessImpact } from '../src/planner';
 import { filePolicy } from '../src/policy';
@@ -37,6 +38,9 @@ for (const dialect of ['postgres', 'mysql', 'mssql', 'oracle'] as const) {
         process.cwd(),
         engine,
         async ({ executor: db, introspector, ddl }) => {
+          expect(
+            (await onlinePlan({ changes: [], destructive: [] }, dialect, db)).version,
+          ).toBeTruthy();
           const sql = async (s: string) => db.query(s);
           const tables = async () => (await introspector.introspect()).tables;
           await sql(progressSQL.slice(0, -1));

@@ -153,3 +153,9 @@ Use `dev -n name` to generate and apply, or `generate -n name` for offline chang
 Add `-- tgm:requires-data names <64 lowercase hex digest>` in the leading comment block of a SQL migration to require a completed job. Deployment pauses before that file without a failed record. Earlier files stay committed. Finish the job, renew stale plans and deploy again. Empty isolated replay reports unverifiedDataJobs and only validates structure. Test actual data on an upgrade copy.
 
 Use a single digest per job ID across history. Declared jobs can run only when the next pending file requires them. Deploy the expansion first, run data on data_required, then deploy the contract. Keep directives above the SQL body. Undeclared jobs can still run independently.
+
+### Reverse verification and phased changes
+
+Run `reverse` to assess the latest snapshot. For exact supported operations such as ordinary indexes, `reverse --target memory --write` replays forward and backward before creating a new rollback file. Servers use docker or podman. Review with rollback before execution. Unknown SQL needs manual recovery.
+
+`plan --online` reports version-specific candidates without executing online DDL. Prefix each file with `-- tgm:phase names expand`, then use dual-write, backfill, validate and contract in order with the same ID. All phases require before and after assertions. Backfill also requires requires-data. Use trusted rollout state in assertions for application readiness.
