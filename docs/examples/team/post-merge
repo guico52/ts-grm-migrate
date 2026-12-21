@@ -1,0 +1,3 @@
+#!/bin/sh
+# Also usable as post-rewrite or post-checkout. Never load newly checked out code.
+printf '%s\n' 'Review model and migration changes. Run tgm central-check --baseline HASH only after trusting this checkout.' >&2

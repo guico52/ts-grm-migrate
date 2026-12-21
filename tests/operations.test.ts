@@ -1330,11 +1330,15 @@ it('refuses unresolved generated references before publishing any file', async (
   await expect(readFile(path.join(root, 'A.mts'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 it('discovers guarded workflows and cancels between SDK migrations without losing history', async () => {
-  expect((await cli('guide', '--flow', 'recover')).steps).toMatchInlineSnapshot(`
+  expect((await cli('guide', '--flow', 'recover')).steps.join(' ')).not.toContain('tgm resolve');
+  expect((await cli('guide', '--flow', 'recover', '--outcome', 'bad')).ok).toBe(false);
+  expect(
+    (await cli('guide', '--flow', 'recover', '--outcome', 'applied')).steps,
+  ).toMatchInlineSnapshot(`
    [
      "tgm status",
      "tgm validate",
-     "tgm resolve --applied ID | tgm resolve --rolled-back ID",
+     "tgm resolve --applied ID",
      "tgm validate",
      "tgm plan --pending --out review.json",
    ]
@@ -1363,7 +1367,7 @@ it('keeps CLI discovery in both help pages', async () => {
       lines
         .join('\n')
         .split('\n')
-        .filter((line) => /^ {2}(guide|completion|central-history) /.test(line))
+        .filter((line) => /^ {2}(guide --interactive|completion|central-history) /.test(line))
         .map((line) => line.trim().split(/\s{2,}/)[0]),
     ).toEqual([
       'guide --interactive | --flow adopt|prepare|recover',

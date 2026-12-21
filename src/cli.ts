@@ -253,7 +253,7 @@ async function execute(
             'lang',
             'json',
             'config',
-            ...(command === 'completion' ? ['shell'] : ['flow', 'interactive']),
+            ...(command === 'completion' ? ['shell'] : ['flow', 'outcome', 'interactive']),
           ].includes(k),
       )
     )
@@ -278,9 +278,16 @@ async function execute(
       return 0;
     }
     let flow = flags.get('flow');
+    let outcome = flags.get('outcome');
     const zh = initialLanguage === 'zh-CN';
     if (flags.has('interactive')) {
-      if (!process.stdin.isTTY || flow !== undefined || flags.get('interactive') !== true) return 1;
+      if (
+        !process.stdin.isTTY ||
+        outcome !== undefined ||
+        flow !== undefined ||
+        flags.get('interactive') !== true
+      )
+        return 1;
       const reader = createInterface({ input: process.stdin, output: process.stderr });
       try {
         flow = (
@@ -288,9 +295,45 @@ async function execute(
             zh ? '选择流程 (adopt/prepare/recover) ' : 'Choose flow (adopt/prepare/recover) ',
           )
         ).trim();
+        if (flow === 'recover')
+          outcome =
+            (
+              await reader.question(
+                zh
+                  ? '已核实的数据库状态 (applied/rolled-back/unknown) '
+                  : 'Verified database outcome (applied/rolled-back/unknown) ',
+              )
+            ).trim() || 'unknown';
+        if (
+          flow === 'adopt' &&
+          (
+            await reader.question(
+              zh
+                ? '已验证备份并核对模型和库结构一致？ (yes/no) '
+                : 'Verified backup and matching model and database? (yes/no) ',
+            )
+          ).trim() !== 'yes'
+        ) {
+          log(
+            zh
+              ? '请先完成备份、还原演练和结构核对。'
+              : 'First verify a backup, rehearse restoration and compare schemas.',
+          );
+          log('tgm doctor\ntgm pull\ntgm check');
+          return 1;
+        }
       } finally {
         reader.close();
       }
+    }
+    if (
+      outcome !== undefined &&
+      (flow !== 'recover' ||
+        typeof outcome !== 'string' ||
+        !['applied', 'rolled-back', 'unknown'].includes(outcome))
+    ) {
+      errorLog(m.badArguments);
+      return 1;
     }
     const steps =
       flow === 'adopt'
@@ -312,9 +355,13 @@ async function execute(
             ? [
                 'tgm status',
                 'tgm validate',
-                'tgm resolve --applied ID | tgm resolve --rolled-back ID',
-                'tgm validate',
-                'tgm plan --pending --out review.json',
+                ...(outcome === 'applied' || outcome === 'rolled-back'
+                  ? [
+                      `tgm resolve --${outcome} ID`,
+                      'tgm validate',
+                      'tgm plan --pending --out review.json',
+                    ]
+                  : []),
               ]
             : undefined;
     if (!steps) {
@@ -324,6 +371,12 @@ async function execute(
     const guard = zh
       ? '仅显示命令。先核对目标、备份和实际结构。遇到差异或审批失败时停止。仅在确认实际结果后选择一种 resolve。'
       : 'Preview only. Verify target, backup and schema. Stop on drift or missing approval. Choose one resolution only after inspecting the outcome.';
+    if (flow === 'recover' && steps.length === 2)
+      steps.push(
+        zh
+          ? '结果未知时停止。核实后用 --outcome applied 或 --outcome rolled-back 重新查看。'
+          : 'Stop if unknown. After verification rerun with --outcome applied or --outcome rolled-back.',
+      );
     report?.({ summary: { flow, guard, steps } });
     log([guard, ...steps].join('\n'));
     return 0;

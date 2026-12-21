@@ -5,3 +5,5 @@ In a fresh npm workspace copy these files to the root, install ts-grm-migrate, @
 Copy one YAML sample into your CI configuration and set TGM_BASELINE from the protected history. The checks expect the generation job to have already added the proposed migration. The report contains statement classes, lines and risk levels when the model differs. Use a disposable worker without deployment credentials because model imports execute project code. Serialize publication with the publisher API and recheck the head before updating the protected branch.
 
 The optional pre-push script checks the working tree and never edits Git. Install it only in a consumer repository without an existing hook, or call it from your existing hook. It cannot enforce which commit is pushed. CI checks the actual checkout. Git handles source conflicts.
+
+Use post-merge as an optional reminder after pulling. It also works as post-rewrite or post-checkout and never imports new code.

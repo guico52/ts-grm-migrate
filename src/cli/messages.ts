@@ -7,6 +7,7 @@ Usage: tgm <command> [options]
 
 Commands:
   guide --interactive | --flow adopt|prepare|recover   Preview guarded steps
+  guide --flow recover --outcome applied|rolled-back|unknown   Select verified result
   completion --shell bash|zsh|fish   Print completion script
   central-history              List source, app version and artifact
   generate --intents FILE      Order explicit SQL changes around generated DDL
@@ -169,6 +170,7 @@ const zhCN = {
 
 命令:
   guide --interactive | --flow adopt|prepare|recover   预览接管、部署准备或恢复步骤
+  guide --flow recover --outcome applied|rolled-back|unknown   按核实结果选择步骤
   completion --shell bash|zsh|fish   输出补全脚本
   central-history              列出源提交、业务版本与制品
   generate --intents FILE      在生成的 DDL 前后按依赖编排显式 SQL
