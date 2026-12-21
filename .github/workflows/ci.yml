@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      macos_arm64:
+        description: Run the macOS native checks on Apple Silicon
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -63,7 +68,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        # Hosted ARM64 capacity exhausted in CI #12. Keep the same required checks on Intel.
+        # @see https://github.com/guico52/ts-grm-migrate/actions/runs/50864217262
+        os:
+          - windows-latest
+          - "${{ inputs.macos_arm64 && 'macos-latest' || 'macos-15-intel' }}"
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
