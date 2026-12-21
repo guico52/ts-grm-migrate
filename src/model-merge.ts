@@ -13,6 +13,7 @@ function models(text: string) {
       end: number;
       open: number;
       close: number;
+      references: Set<string>;
       fields: Map<string, [number, number, number, number]>;
     }
   >();
@@ -55,10 +56,48 @@ function models(text: string) {
       const table = expr.arguments[0].value;
       if (result.has(table)) fail();
       const fields = new Map<string, [number, number, number, number]>();
+      const references = new Set<string>(),
+        sources = new Set<string>();
       for (const member of cls.body.body) {
         if (member.type !== 'ClassProperty' || member.key.type !== 'Identifier' || !member.value)
           continue;
         if (fields.has(member.key.name)) fail();
+        let value = member.value;
+        let renamed = false;
+        while (value.type === 'CallExpression' && value.callee.type === 'MemberExpression') {
+          const { object, property } = value.callee;
+          const arg = value.arguments[0];
+          if (property.type === 'Identifier') {
+            if (
+              object.type === 'Identifier' &&
+              object.name === 'prop' &&
+              ['m2o', 'm2m'].includes(property.name)
+            ) {
+              if (arg?.type !== 'Identifier') fail();
+              references.add(arg.name);
+            }
+            if (property.name === 'renameFrom') {
+              if (renamed || value.arguments.length !== 1) fail();
+              renamed = true;
+              const column =
+                arg?.type === 'ObjectExpression' && arg.properties.length === 1
+                  ? arg.properties[0]
+                  : undefined;
+              const source =
+                arg?.type === 'StringLiteral'
+                  ? ['property', arg.value]
+                  : column?.type === 'ObjectProperty' &&
+                      column.key.type === 'Identifier' &&
+                      column.key.name === 'column' &&
+                      column.value.type === 'StringLiteral'
+                    ? ['column', column.value.value]
+                    : undefined;
+              if (!source?.[1]?.trim() || sources.has(JSON.stringify(source))) fail();
+              sources.add(JSON.stringify(source));
+            }
+          }
+          value = object;
+        }
         fields.set(member.key.name, [
           member.start!,
           member.end!,
@@ -73,6 +112,7 @@ function models(text: string) {
         open: cls.body.start!,
         close: cls.body.end! - 1,
         fields,
+        references,
       });
     }
   }
@@ -129,7 +169,7 @@ export function splitModels(source: string) {
     const body = source.slice(model.start, model.end);
     const imports = ["import { model, prop } from '@ts-grm/core';"];
     for (const dep of all.values())
-      if (dep !== model && body.includes(`(${dep.name})`))
+      if (dep !== model && model.references.has(dep.name))
         imports.push(`import { ${dep.name} } from './${dep.name}.mts';`);
     files.set(`${model.name}.mts`, `${imports.join('\n')}\n\n${body}\n`);
   }
@@ -157,7 +197,7 @@ export async function writeModels(
     content: string;
     hash: string;
   }[] = [];
-  const merged = new Map<string, string>();
+  const merged = new Map<string, Set<string>>();
   const bases = path.join(dir, '.tgm-bases');
   for (const [name, next] of files) {
     const file = path.join(dir, name);
@@ -180,7 +220,7 @@ export async function writeModels(
     if (actual.size !== expected.size) fail();
     for (const [table, item] of actual) {
       if (expected.get(table)?.name !== item.name || merged.has(item.name)) fail();
-      merged.set(item.name, body.slice(item.start, item.end));
+      merged.set(item.name, item.references);
     }
     const hash = checksumOf(next);
     const content = `// tgm-generated ${hash}\n${body}`;
@@ -189,15 +229,8 @@ export async function writeModels(
       log(`+++ ${name}\n${content}`);
     }
   }
-  for (const body of merged.values()) {
-    for (const [, target] of body.matchAll(/\bprop\.(?:m2o|m2m)\(\s*([\w$]+)\s*\)/g))
-      if (!merged.has(target!)) fail();
-    const sources = new Set<string>();
-    for (const [, from] of body.matchAll(/\.renameFrom\(\s*['"]([^'"]+)['"]\s*\)/g)) {
-      if (sources.has(from!)) fail();
-      sources.add(from!);
-    }
-  }
+  for (const references of merged.values())
+    for (const target of references) if (!merged.has(target)) fail();
   if (!write || !changes.length) return changes.map((c) => c.name);
   await mkdir(bases, { recursive: true });
   const staging = await mkdtemp(path.join(dir, '.tgm-pull-'));
