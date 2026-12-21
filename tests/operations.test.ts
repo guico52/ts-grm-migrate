@@ -614,3 +614,15 @@ it('audits verified plans, failed runs and pinned history without SQL or target 
     vi.unstubAllEnvs();
   }
 });
+
+it('keeps a join and subsequent migrations after alphabetically named branches', async () => {
+  await writeFile(path.join(dir, 'base.sql'), 'create table work (n integer);');
+  for (const name of ['left', 'right'])
+    await writeFile(path.join(dir, `${name}.sql`), '-- tgm-parents-v1 ["base"]\nselect 1;');
+  const join = await cli('join');
+  expect((await cli('heads')).heads).toEqual([join.migrationId]);
+  const created = await cli('create', '-n', 'followup');
+  expect(created.ok).toBe(true);
+  const history = await cli('heads');
+  expect(history.parents[history.heads[0]]).toEqual([join.migrationId]);
+});

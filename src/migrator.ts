@@ -799,5 +799,15 @@ export function nextMigrationId(existing: readonly MigrationFile[], name: string
       time = Math.max(time, previous + (match[7] ? 1 : 1000));
     }
   }
-  return generateMigrationId(new Date(time), name);
+  const id = generateMigrationId(new Date(time), name);
+  // An implicit child must sort after all existing files, including named DAG roots.
+  const last = existing.reduce((max, f) => (f.id > max ? f.id : max), '');
+  if (id > last) return id;
+  const prior = /^(.*_tgm_)([0-9]{17})(?:_|$)/.exec(last);
+  if (prior) {
+    const stamp = String(BigInt(prior[2]!) + 1n);
+    if (stamp.length === 17)
+      return prior[1]! + (id.slice(0, 17) < stamp ? stamp + id.slice(17) : id);
+  }
+  return `${last}_tgm_${id}`;
 }
