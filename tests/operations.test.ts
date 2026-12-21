@@ -226,7 +226,11 @@ it('stops before marking DDL failed and resumes only after the exact job complet
   await writeFile(path.join(dir, '001.sql'), 'create table items(n int);');
   const contract = path.join(dir, '002.sql');
   await writeFile(contract, `-- tgm:requires-data job ${digest}\ncreate index ix on items(n);`);
-  expect(await cli('deploy')).toMatchObject({ applied: ['001'], diagnostic: 'data_required' });
+  expect(await cli('deploy')).toMatchObject({
+    applied: ['001'],
+    diagnostic: 'data_required',
+    failure: { state: 'WAITING_FOR_DATA', job: 'job', committed: ['001'] },
+  });
   db.exec(
     "create table tgm_progress(job_id text primary key,digest text,finished int); insert into tgm_progress values ('job','wrong',1)",
   );
@@ -752,4 +756,55 @@ it('does not provision a missing pinned SQLite database or initialize empty hist
   expect(db.prepare("select name from sqlite_master where type='table'").all()).toEqual([
     { name: 'foreign_table' },
   ]);
+});
+
+it('stops at a data boundary and rejects the now stale startup approval', async () => {
+  const { migrateOnStart } = await import('../src/index');
+  await cli('generate', '-n', 'base');
+  const id = (await cli('history')).history[0].id;
+  await writeFile(
+    path.join(dir, 'z.sql'),
+    `-- tgm:requires-data fill ${'f'.repeat(64)}\nselect 1;`,
+  );
+  expect((await cli('verify', '--target', 'memory', '--init-snapshot')).ok).toBe(true);
+  const plan = path.join(root, 'p.json');
+  const { digest } = await cli('plan', '--pending', '--out', plan);
+  await cli('verify', '--target', 'memory', '--plan', plan);
+  const start = () =>
+    migrateOnStart({ config, requirePlan: `${plan}.verified.json`, acceptRisk: digest });
+  await expect(start()).rejects.toMatchObject({
+    recovery: { state: 'WAITING_FOR_DATA', job: 'fill', committed: [id] },
+  });
+  await expect(start()).rejects.toMatchObject({
+    key: 'plan_changed',
+    recovery: { state: 'WAITING_FOR_APPROVAL', committed: [] },
+  });
+});
+it('reports a committed prefix and refuses to retry an unresolved attempt', async () => {
+  const { migrateOnStart } = await import('../src/index');
+  await writeFile(path.join(dir, '001.sql'), 'create table t(n int);');
+  await writeFile(path.join(dir, '002.sql'), 'insert into missing values(1);');
+  await expect(migrateOnStart({ config })).rejects.toMatchObject({
+    recovery: { state: 'PARTIALLY_APPLIED', committed: ['001'], current: '002' },
+  });
+  await expect(migrateOnStart({ config })).rejects.toMatchObject({
+    recovery: { state: 'UNKNOWN', committed: [] },
+  });
+});
+it('does not classify a lost job connection as unfinished backfill', async () => {
+  const { requireData } = await import('../src/data');
+  const { deploymentFailure } = await import('../src/recovery');
+  const lost = new Error('connection lost');
+  await expect(
+    requireData(
+      {
+        query: async () => {
+          throw lost;
+        },
+      },
+      'sqlite',
+      { id: 'job', digest: 'a'.repeat(64) },
+    ),
+  ).rejects.toBe(lost);
+  expect(deploymentFailure(lost, ['001'])).toMatchObject({ state: 'UNKNOWN', committed: ['001'] });
 });

@@ -213,3 +213,5 @@ await app.listen(3000);
 用只读凭证执行 `tgm preflight --json`，对比现库和目标模型，检查非空、重复键、外键孤行、长度和受支持的数值转换。需复核、未知和阻断项均返回非零。聚合查询可能全表扫描，不能证明任意手写 SQL 或后续并发写入安全。 同时验证历史，单独在 `reviews` 中列出待执行 SQL 分类与位置。即使模型没有变化，只要 `reviewRequired` 文件数非零，预检就不通过。
 
 启动前须预建服务端 Schema。执行待处理 SQL 前在锁内对比受管表与已应用快照。存量表需显式接管，缺失快照需先补齐。生产部署建议传入可信的只读回调 `verifyTarget: async ({query}) => …`，从实际连接核对项目、环境与实例标识，和外部部署配置一致才返回 true。重启时也会检查。标识应独立于可克隆的业务数据，单靠结构无法区分同构环境。启用回调后 SQLite 文件必须预先存在。
+
+查看 `StartupMigrationError.recovery` 或 `deploy --json` 执行异常时的 `failure`。其中 `committed` 只列出本次确认提交的节点。遇到 `WAITING_FOR_DATA` 时，在启动流程外完成指定任务。回填完成后或遇到 `WAITING_FOR_APPROVAL` 时，重新生成、验证并审批待执行计划。遇到 `FAILED`、`PARTIALLY_APPLIED` 或 `UNKNOWN`，先核对历史和实际数据库，再决定如何恢复。连接中断不代表已回滚。

@@ -1,6 +1,7 @@
 import { DiagnosticError } from '../diagnostics/error.js';
 import type { SchemaDrift } from '../drift.js';
 import type { DeployResult, MigrationStatus } from '../migrator.js';
+import { deploymentFailure } from '../recovery.js';
 import type { ParsedArgs } from './types.js';
 
 export type Summary = { summary: Record<string, unknown>; reason?: string };
@@ -50,6 +51,8 @@ export async function runJson(
       });
     } catch (error) {
       reason = 'execution_error';
+      if (command === 'deploy')
+        output.failure = deploymentFailure(error, progress.applied, progress.current);
       if (error instanceof DiagnosticError) {
         output.diagnostic = error.key;
         if (

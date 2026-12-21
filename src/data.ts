@@ -132,7 +132,25 @@ export async function requireData(
       `select job_id,digest,finished from tgm_progress where job_id=${parameter(dialect, 1)}`,
       [job.id],
     )
-    .catch(() => null);
+    .catch((error: unknown) => {
+      const e = error as {
+        code?: string;
+        number?: number;
+        errorNum?: number;
+        message?: string;
+      } | null;
+      if (
+        (dialect === 'sqlite' &&
+          e?.code === 'SQLITE_ERROR' &&
+          e.message === 'no such table: tgm_progress') ||
+        (dialect === 'postgres' && e?.code === '42P01') ||
+        (dialect === 'mysql' && e?.code === 'ER_NO_SUCH_TABLE') ||
+        (dialect === 'mssql' && e?.number === 208) ||
+        (dialect === 'oracle' && e?.errorNum === 942)
+      )
+        return null;
+      throw error;
+    });
   const row = result?.rows[0];
   if (
     !row ||

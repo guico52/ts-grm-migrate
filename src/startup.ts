@@ -1,6 +1,7 @@
 import { loadConfig, type MigrateConfig } from './config.js';
 import { diagnostic } from './diagnostics/error.js';
 import { manifestPath } from './manifest.js';
+import { StartupMigrationError } from './recovery.js';
 import { createRuntime } from './runtime.js';
 import { telemetry } from './telemetry.js';
 import { deploymentGuard } from './workflow.js';
@@ -28,8 +29,17 @@ export async function migrateOnStart(
   if (options.verifyTarget !== undefined && typeof options.verifyTarget !== 'function')
     throw diagnostic('startup_target');
   const observer = telemetry(cwd);
+  const committed: string[] = [];
+  let current: string | undefined;
   const runtime = await createRuntime(config, cwd, {
     metrics: observer.metrics,
+    onProgress(event) {
+      if (event.kind === 'migration-start') current = event.id;
+      if (event.kind === 'migration-applied') {
+        committed.push(event.id);
+        current = undefined;
+      }
+    },
     existingSchema: true,
     existingFile: !!options.verifyTarget,
   });
@@ -62,6 +72,8 @@ export async function migrateOnStart(
       if (result.drift.length) throw diagnostic('startup_drift');
       return result;
     });
+  } catch (error) {
+    throw new StartupMigrationError(error, committed, current);
   } finally {
     await runtime.close();
   }
