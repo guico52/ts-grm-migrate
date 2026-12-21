@@ -80,6 +80,7 @@ export interface MigratorOptions {
    */
   readonly confirm?: (diff: Diff) => Promise<boolean>;
   /** 可选的进度事件，供 CLI 诊断使用。使用方默认不得暴露 SQL。 */
+  readonly metrics?: import('./telemetry.js').Metrics;
   readonly onProgress?: (event: MigrationProgress) => void;
   readonly driftLanguage?: 'en' | 'zh-CN';
 }
@@ -218,7 +219,12 @@ export class Migrator {
       });
       if (needs.length && !needs.some((f) => f.id === pending[0]?.id))
         throw diagnostic('data_order', job.id);
-      return runBatches(this._options.executor, this._options.ddl.dialect, job);
+      return runBatches(
+        this._options.executor,
+        this._options.ddl.dialect,
+        job,
+        this._options.metrics,
+      );
     });
   }
   async rollback(options: RollbackOptions) {
@@ -519,7 +525,16 @@ export class Migrator {
 
   /** 包一层进程锁 + 数据库锁 */
   private async _withLocks<T>(ensureHistory: boolean, fn: () => Promise<T>): Promise<T> {
-    const lock = await acquireProcessLock(this._options.lockPath);
+    const timed = async <T>(acquire: () => Promise<T>) => {
+      const start = performance.now();
+      try {
+        return await acquire();
+      } finally {
+        if (this._options.metrics)
+          this._options.metrics.lockWaitMs += Math.round(performance.now() - start);
+      }
+    };
+    const lock = await timed(() => acquireProcessLock(this._options.lockPath));
     let releaseDbLock: (() => Promise<void>) | undefined;
     let result!: T;
     let failed = false;
@@ -527,7 +542,7 @@ export class Migrator {
     try {
       this._options.onProgress?.({ kind: 'process-lock', path: this._options.lockPath });
       const key = this._options.lockKey ?? 'ts-grm-migrate';
-      releaseDbLock = await this._options.executor.acquireMigrationLock(key);
+      releaseDbLock = await timed(() => this._options.executor.acquireMigrationLock(key));
       this._options.onProgress?.({ kind: 'database-lock', key });
       if (ensureHistory) await this._options.history.ensureTable();
       result = await fn();
@@ -599,6 +614,7 @@ export class Migrator {
         policy,
       );
       if (!completed) throw diagnostic('migrator_7');
+      if (this._options.metrics) this._options.metrics.migrations++;
       this._options.onProgress?.({ kind: 'migration-applied', id: file.id });
     } catch (e) {
       const error = asError(e);

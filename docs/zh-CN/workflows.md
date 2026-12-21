@@ -189,3 +189,9 @@ CREATE TABLE tgm_progress (
 ### Schema 与编辑器审查
 
 `graph --out review.html` 展示前后差异和外键。缺少父快照或遇到合并时只列当前对象，隐藏表达式与默认值。通过 `code --extensionDevelopmentPath=/绝对路径/extensions/vscode /项目` 加载仓库内扩展。在项目根目录运行 `lint --sarif review.sarif`，执行 **TGM: Load SARIF from Workspace** 定位诊断。打开目标 SQL，再用 **TGM: Preview SQL Replacement** 选择候选文件。**TGM: Apply Preview to Editor** 仅在确认且两个文档均未改变时替换缓冲区，不主动保存或执行 SQL。
+
+### 执行指标与审计
+
+deploy、data、rollback 和 fleet 部署的 `--json` 输出耗时、锁等待毫秒数、已提交批次、迁移数及失败计数。fleet 按租户输出。将 `TGM_AUDIT_FILE` 指向制品外受保护的可写 NDJSON 路径，可记录这些操作及部署包执行。日志仅保留随机运行编号、时间、指标以及可用的计划摘要、风险确认状态和制品摘要。verified 表示计划已匹配，最终结果需查看结束记录。
+
+使用 `tgm audit --file /secure/runs.ndjson --json` 校验并脱敏导出。独立保存 head，再通过 `--digest SHA` 核对同一份日志。单靠 SHA-256 链无法发现尾部截断或整份替换。每次追加都会验证完整链，大日志请在执行间隙轮换。数据库提交和文件写入分开进行，只有开始记录或追加失败时，重试前应先核对数据库。

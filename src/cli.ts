@@ -29,7 +29,10 @@ import { deploymentGuard, workflow, workflowCommands } from './workflow.js';
 
 export type { ParsedArgs, RunOptions } from './cli/types.js';
 
+import { audit, telemetry } from './telemetry.js';
+
 const commands = [
+  'audit',
   'fleet',
   'attest',
   'catalog',
@@ -146,7 +149,11 @@ export async function run(
   options: RunOptions = {},
 ): Promise<number> {
   const args = parseArgs(argv);
-  const progress: { applied: string[]; current?: string } = { applied: [] };
+  const progress: {
+    applied: string[];
+    current?: string;
+    metrics?: import('./telemetry.js').Metrics;
+  } = { applied: [] };
   if (args.flags.has('json') && !args.flags.has('help') && !args.flags.has('h')) {
     const silent = () => {};
     return runJson(
@@ -199,7 +206,7 @@ async function execute(
   cwd: string,
   options: RunOptions,
   report: Report | undefined,
-  progress: { applied: string[]; current?: string },
+  progress: { applied: string[]; current?: string; metrics?: import('./telemetry.js').Metrics },
 ): Promise<number> {
   const log = options.log ?? ((message: string) => console.log(message));
   const errorLog = options.errorLog ?? ((message: string) => console.error(message));
@@ -232,6 +239,19 @@ async function execute(
   ) {
     errorLog(m.badArguments);
     return 1;
+  }
+  if (command === 'audit') {
+    const file = flags.get('file');
+    if (
+      typeof file !== 'string' ||
+      !file.trim() ||
+      [...flags.keys()].some((k) => !['lang', 'json', 'file', 'digest'].includes(k))
+    )
+      throw diagnostic('audit_invalid');
+    const summary = await audit(path.resolve(cwd, file), flags.get('digest'));
+    report?.({ summary });
+    log(JSON.stringify(summary));
+    return 0;
   }
   if (command === 'attest') {
     const dir = flags.get('dir'),
@@ -380,7 +400,11 @@ async function execute(
     (!required || !/^[a-f0-9]{64}$/.test(String(flags.get('accept-risk'))))
   )
     throw diagnostic('plan_path');
+  const observer = telemetry(cwd);
+  if (['deploy', 'rollback', 'data'].includes(command) && !flags.has('preview'))
+    progress.metrics = observer.metrics;
   const runtime = await createRuntime(config, cwd, {
+    metrics: observer.metrics,
     confirm:
       options.confirm ??
       (report ? async () => flags.has('force') : makeConfirm(flags.has('force'), errorLog, m)),
@@ -428,7 +452,9 @@ async function execute(
         return 0;
       }
       case 'data': {
-        const summary = await runtime.migrator.data(await loadDataJob(cwd, flags));
+        const summary = await observer.track('data', async () =>
+          runtime.migrator.data(await loadDataJob(cwd, flags)),
+        );
         report?.({ summary });
         log(JSON.stringify(summary));
         return 0;
@@ -445,12 +471,16 @@ async function execute(
           (steps !== undefined && !/^[1-9]\d*$/.test(steps))
         )
           throw diagnostic('rollback_range');
-        const result = await runtime.migrator.rollback({
-          steps: steps === undefined ? undefined : Number(steps),
-          to,
-          digest,
-          preview,
-        });
+        const executeRollback = () =>
+          runtime.migrator.rollback({
+            steps: steps === undefined ? undefined : Number(steps),
+            to,
+            digest,
+            preview,
+          });
+        const result = await (preview
+          ? executeRollback()
+          : observer.track('rollback', executeRollback));
         report?.({
           summary: {
             preview,
@@ -495,18 +525,30 @@ async function execute(
         return 0;
       }
       case 'deploy':
-        return await runDeploy(
-          runtime,
-          dbLabel,
-          log,
-          errorLog,
-          m,
-          detail,
-          strict || !!required,
-          report,
-          required
-            ? deploymentGuard(config, cwd, runtime, required, flags.get('accept-risk'))
-            : undefined,
+        return await observer.track(
+          'deploy',
+          () =>
+            runDeploy(
+              runtime,
+              dbLabel,
+              log,
+              errorLog,
+              m,
+              detail,
+              strict || !!required,
+              report,
+              required
+                ? deploymentGuard(
+                    config,
+                    cwd,
+                    runtime,
+                    required,
+                    flags.get('accept-risk'),
+                    observer.verified,
+                  )
+                : undefined,
+            ),
+          (code) => code !== 0,
         );
       case 'push':
         return await runPush(

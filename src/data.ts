@@ -144,7 +144,12 @@ export async function requireData(
     throw diagnostic('data_required', job.id);
 }
 
-export async function runBatches(db: SqlExecutor, dialect: DialectName, job: DataJob) {
+export async function runBatches(
+  db: SqlExecutor,
+  dialect: DialectName,
+  job: DataJob,
+  metrics?: import('./telemetry.js').Metrics,
+) {
   const { id, digest, batch, limit } = job;
   if (
     !Number.isSafeInteger(limit) ||
@@ -217,6 +222,7 @@ export async function runBatches(db: SqlExecutor, dialect: DialectName, job: Dat
       if (db.dataTransaction) await db.dataTransaction(work);
       else if (dialect === 'mysql' || dialect === 'oracle') throw diagnostic('data_invalid');
       else await db.executeStatements([], work);
+      if (metrics) metrics.batches = batches;
       if (!done && batches < limit && job.delayMs) await wait(job.delayMs);
     } catch (error) {
       if (

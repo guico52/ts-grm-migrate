@@ -11,6 +11,7 @@ import { manifest, matchManifest } from './manifest.js';
 import { createRuntime } from './runtime.js';
 import type { Schema } from './schema/model.js';
 import { checksumOf, FileMigrationStore, type MigrationFile } from './store.js';
+import { telemetry } from './telemetry.js';
 import { deploymentGuard } from './workflow.js';
 
 const launcher = `import {readFile} from 'node:fs/promises';
@@ -144,10 +145,29 @@ export async function deployBundle(dir: string, database: DatabaseConfig, approv
       typeof x === 'string' ? x : new RegExp(...x),
     ),
   };
-  const runtime = await createRuntime(config, dir, { frozenTarget: model });
+  const observer = telemetry(
+    process.cwd(),
+    checksumOf(await readFile(path.join(dir, 'checksums.json'), 'utf8')),
+  );
+  const runtime = await createRuntime(config, dir, {
+    metrics: observer.metrics,
+    frozenTarget: model,
+  });
   try {
-    return await runtime.migrator.deploy(
-      deploymentGuard(config, dir, runtime, path.join(dir, 'review.json'), approval),
+    return await observer.track(
+      'bundle',
+      () =>
+        runtime.migrator.deploy(
+          deploymentGuard(
+            config,
+            dir,
+            runtime,
+            path.join(dir, 'review.json'),
+            approval,
+            observer.verified,
+          ),
+        ),
+      (result) => result.drift.length > 0,
     );
   } finally {
     await runtime.close();

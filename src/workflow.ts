@@ -624,6 +624,7 @@ export function deploymentGuard(
   runtime: Runtime,
   file: string,
   approval: unknown,
+  verified?: (hash: string, accepted: boolean) => Promise<void>,
 ) {
   return async (files: readonly import('./store.js').MigrationFile[], applied: number) => {
     const dialect = config.dialect ?? 'postgres';
@@ -637,6 +638,7 @@ export function deploymentGuard(
     const plan = await matchManifest(file, true, () =>
       manifest(config, files, history.points, applied, model),
     );
+    await verified?.(plan.digest, approval === plan.digest);
     if (plan.pending.some((r) => r.requiresReview) && approval !== plan.digest)
       throw diagnostic('plan_risk', plan.digest);
     const expected = applied ? history.points.get(files[applied - 1]!.id) : { tables: [] };

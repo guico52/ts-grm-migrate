@@ -5,9 +5,11 @@ import { SchemaDiffer } from './differ.js';
 import { manifestPath } from './manifest.js';
 import { createRuntime, DEFAULT_LOCK_PATH, DEFAULT_MIGRATIONS_DIR } from './runtime.js';
 import { FileMigrationStore } from './store.js';
+import { type Metrics, telemetry } from './telemetry.js';
 import { actual, deploymentGuard, managed } from './workflow.js';
 
 interface Result {
+  metrics?: Metrics;
   name: string;
   status: 'ok' | 'error' | 'drift' | 'unverified' | 'skipped';
   head?: string | null;
@@ -61,11 +63,28 @@ export async function fleet(
       lockPath: `${config.lockPath ?? DEFAULT_LOCK_PATH}.${name}`,
     };
     try {
-      const runtime = await createRuntime(target, cwd, { readOnly: !write });
+      const observer = telemetry(cwd);
+      if (plan) result.metrics = observer.metrics;
+      const runtime = await createRuntime(target, cwd, {
+        metrics: observer.metrics,
+        readOnly: !write,
+      });
       try {
         if (plan)
-          await runtime.migrator.deploy(
-            deploymentGuard(target, cwd, runtime, plan, flags.get('accept-risk')),
+          await observer.track(
+            'fleet',
+            () =>
+              runtime.migrator.deploy(
+                deploymentGuard(
+                  target,
+                  cwd,
+                  runtime,
+                  plan,
+                  flags.get('accept-risk'),
+                  observer.verified,
+                ),
+              ),
+            (res) => res.drift.length > 0,
           );
         const status = await runtime.migrator.validate(files);
         const head = files[status.applied.length - 1]?.id ?? null;

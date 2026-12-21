@@ -185,3 +185,9 @@ The [Drizzle SQLite adapter](./examples/drizzle.mjs) exercises integer primary k
 ### Schema and editor review
 
 Run `graph --out review.html` for a local before/after table with foreign keys. An absent parent snapshot or a merge shows the current inventory only. Expressions and defaults are hidden. Open the repository's `extensions/vscode` directory in an Extension Development Host (`code --extensionDevelopmentPath=/absolute/path/to/extensions/vscode /project`). From the project root run `lint --sarif review.sarif`, then use **TGM: Load SARIF from Workspace**. Open the target SQL, choose **TGM: Preview SQL Replacement** and select another SQL file. **TGM: Apply Preview to Editor** requires confirmation and unchanged documents. It edits the buffer without running SQL or saving the file.
+
+### Execution metrics and audit
+
+Use `--json` on deploy, data, rollback or a fleet deployment (per tenant) for elapsed and lock wait milliseconds, committed batches, applied migrations and failure count. Set `TGM_AUDIT_FILE` to a protected, writable NDJSON path outside the artifact to record these operations and bundle deployments. Records use a random run ID, timestamps, metrics and, when available, the matched plan digest, explicit risk acceptance and bundle digest. No SQL, credentials, paths, tenant names or error text are stored. A verified record means the plan matched. Check the final outcome separately.
+
+Run `tgm audit --file /secure/runs.ndjson --json` to validate and export. Preserve the returned head independently and pass `--digest SHA` to verify that exact log. The SHA-256 chain alone cannot detect deletion of a suffix or wholesale replacement. Rotate large logs between runs because each append validates the chain. A start without a final record or an append failure requires database inspection before retrying. Database commits and file writes are separate.

@@ -15,7 +15,7 @@ export async function runJson(
   commands: readonly string[],
   execute: (report: Report) => Promise<number>,
   log: (message: string) => void,
-  progress: { applied: string[]; current?: string },
+  progress: { applied: string[]; current?: string; metrics?: import('../telemetry.js').Metrics },
 ): Promise<number> {
   const { command, flags } = args;
   const valid = command !== undefined && commands.includes(command);
@@ -64,6 +64,7 @@ export async function runJson(
     output.rolledBack = progress.applied;
     if (progress.current) output.failedAt = progress.current;
   }
+  if (progress.metrics) output.metrics = progress.metrics;
   if (command === 'deploy') {
     output.durationMs = Date.now() - start;
     output.applied = progress.applied;

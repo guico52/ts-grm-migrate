@@ -17,6 +17,7 @@ Commands:
   rollback [--steps N | --to ID]  Review --preview then execute --digest SHA256
   data [--keys] [--delay-ms N] --id ID --script file.mts --lockfile path [--batches N] [--inputs DIR] [--preview | --digest SHA256]  Resume data migration
   conflicts --other DIR        Inspect branch overlap. rebase --other DIR --unpublished --target METHOD
+  audit --file LOG [--digest SHA]     Verify and export execution records
   attest --dir DIR --public-key PEM   Verify a signed artifact
   bundle --plan FILE --out DIR [--offline --sign-key PEM]  Package verified SQL and runtime
   transition --other DIR [--preview]  Finish a verified legacy prefix
@@ -168,6 +169,7 @@ const zhCN = {
   rollback [--steps N | --to ID]  先 --preview 再以 --digest SHA256 执行
   data [--keys] [--delay-ms N] --id ID --script file.mts --lockfile path [--batches N] [--inputs DIR] [--preview | --digest SHA256]  继续数据迁移
   conflicts --other DIR        分支冲突检查。rebase --other DIR --unpublished --target METHOD
+  audit --file LOG [--digest SHA]     校验并导出执行记录
   attest --dir DIR --public-key PEM   在可信主机验证签名和文件清单
   bundle --plan FILE --out DIR [--offline --sign-key PEM]  打包已验证 SQL 和运行时
   transition --other DIR [--preview]  完成已校验的旧迁移前缀

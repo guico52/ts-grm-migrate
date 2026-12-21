@@ -1,5 +1,9 @@
 /** 成对的中英诊断模板。路径、SQL、标识符等取值不做翻译。 */
 export const diagnostics = {
+  audit_invalid: {
+    en: 'Cannot verify or append the audit log. Check the trusted digest and inspect the database before retrying.',
+    'zh-CN': '无法验证或追加审计日志，请核对可信摘要，重试前检查数据库。',
+  },
   reverse_manual: {
     en: 'Manual rollback required. Use adjacent snapshots and an isolated target.',
     'zh-CN': '需要手工回退。请检查相邻快照和隔离目标。',

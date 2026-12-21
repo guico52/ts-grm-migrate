@@ -67,6 +67,7 @@ try {
   assert.throws(check);
   await writeFile(verify, publicKey.export({ format: 'pem', type: 'spki' }));
   const env = {
+    TGM_AUDIT_FILE: path.join(root, 'bundle.ndjson'),
     TGM_BUNDLE_SHA: signed.bundleDigest,
     TGM_DATABASE: JSON.stringify({ file: path.join(root, 'standalone.db') }),
   };
@@ -76,6 +77,15 @@ try {
     encoding: 'utf8',
   });
   assert.equal(JSON.parse(result).applied.length, 1);
+  const audit = JSON.parse(
+    execFileSync(
+      process.execPath,
+      ['dist/bin.mjs', 'audit', '--file', env.TGM_AUDIT_FILE, '--json'],
+      { encoding: 'utf8' },
+    ),
+  );
+  assert.equal(audit.records.at(-1).artifact, signed.bundleDigest);
+  assert.equal(audit.records.at(-1).state, 'succeeded');
   if (process.env.TGM_PROBE_RUNTIME) {
     const deployed = execFileSync(
       process.env.TGM_PROBE_RUNTIME,

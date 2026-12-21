@@ -78,6 +78,7 @@ export interface RuntimeOptions {
    */
   readonly confirm?: (diff: Diff) => Promise<boolean>;
   /** 可选的诊断事件；SQL 中可能包含字面量数据。 */
+  readonly metrics?: import('./telemetry.js').Metrics;
   readonly onProgress?: (event: MigrationProgress) => void;
   readonly driftLanguage?: 'en' | 'zh-CN';
 }
@@ -285,6 +286,7 @@ async function assembleRuntime(
     ? async () => options.frozenTarget!
     : tools.targetSchema;
   const migrator = new Migrator({
+    metrics: options.metrics,
     deploymentPolicy: config.deploymentPolicy,
     files: new FileMigrationStore(migrationsDir, dialect),
     history: new DatabaseMigrationHistoryStore({ executor, dialect, schema }),

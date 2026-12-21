@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { run } from '../src/cli';
 
 let root: string, dir: string, config: string, db: Database.Database;
@@ -436,7 +436,7 @@ it('persists ordered composite UUID keys atomically across concurrent retries', 
     );
   const runs = await Promise.all([go(), go()]);
   expect(runs.some((r) => r.ok)).toBe(true);
-  expect((await go()).done).toBe(true);
+  expect(await go()).toMatchObject({ done: true, metrics: { failures: 0, batches: 2 } });
   expect(db.prepare('select n from visited order by n').pluck().all()).toEqual([1, 2, 3]);
 });
 it('joins two deployed heads, applying only the missing sibling on each database', async () => {
@@ -567,4 +567,50 @@ it('escapes object names and relationships and hides SQL literals in schema comp
   expect(schemaChanges(schema('integer'), schema('text'))).toContain(
     'integer NULL</td><td>text NULL',
   );
+});
+
+it('audits verified plans, failed runs and pinned history without SQL or target labels', async () => {
+  const file = path.join(root, 'audit.ndjson'),
+    plan = path.join(root, 'review.json');
+  const inspect = async (...args: string[]) => {
+    const logs: string[] = [];
+    await run(['audit', '--file', file, '--json', ...args], root, { log: (s) => logs.push(s) });
+    return JSON.parse(logs[0]!);
+  };
+  vi.stubEnv('TGM_AUDIT_FILE', file);
+  try {
+    await cli('generate', '-n', 'init');
+    const { digest } = await cli('plan', '--pending', '--out', plan);
+    await cli('verify', '--target', 'memory', '--plan', plan);
+    const result = await cli(
+      'deploy',
+      '--require-plan',
+      `${plan}.verified.json`,
+      '--accept-risk',
+      digest,
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      metrics: { migrations: 1, failures: 0, lockWaitMs: expect.any(Number) },
+    });
+    const initial = await inspect();
+    expect(initial.records[2]).toMatchObject({ state: 'succeeded', approved: true, plan: digest });
+    const original = await readFile(file, 'utf8');
+    await writeFile(
+      path.join(dir, 'zzz.sql'),
+      "insert into private_name values('private-literal');",
+    );
+    expect((await cli('deploy')).metrics.failures).toBe(1);
+    const latest = await inspect();
+    expect(latest.records.at(-1).state).toBe('failed');
+    expect(JSON.stringify(latest)).not.toMatch(/private|sqlite|INSERT/i);
+    expect((await inspect('--digest', latest.head)).ok).toBe(true);
+    await writeFile(file, original);
+    expect((await inspect('--digest', latest.head)).diagnostic).toBe('audit_invalid');
+    await writeFile(file, original.replace('succeeded', 'failed'));
+    expect((await inspect()).diagnostic).toBe('audit_invalid');
+    expect((await cli('deploy')).diagnostic).toBe('audit_invalid');
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
