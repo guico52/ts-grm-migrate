@@ -972,3 +972,43 @@ it('binds a signed approval to the exact verified plan, actor, target and policy
   await writeFile(path.join(dir, 'z.sql'), 'select 1;');
   await expect(start()).rejects.toMatchObject({ key: 'plan_changed' });
 });
+it('tracks incomplete runs, external audit delivery and partial versus uncertain outcomes', async () => {
+  const { telemetry, audit } = await import('../src/telemetry');
+  const file = path.join(root, 'audit.log');
+  vi.stubEnv('TGM_AUDIT_FILE', file);
+  vi.stubEnv('TGM_AUDIT_ACTOR', 'private-user');
+  vi.stubEnv('TGM_AUDIT_TARGET', 'private-db');
+  try {
+    const sink = vi.fn(async () => {});
+    const observer = telemetry(root, null, sink);
+    await observer.track('deploy', async () => {
+      expect((await audit(file, undefined)).incomplete).toHaveLength(1);
+    });
+    expect(sink).toHaveBeenCalledTimes(2);
+    await writeFile(path.join(dir, '001.sql'), 'create table items(id int);');
+    await writeFile(path.join(dir, '002.sql'), 'insert into missing values(1);');
+    await cli('deploy');
+    await cli('deploy');
+    const { records, incomplete } = await audit(file, undefined);
+    expect(incomplete).toEqual([]);
+    expect(records.filter((r) => r.state === 'failed').map((r) => r.outcome)).toEqual([
+      'partial',
+      'unknown',
+    ]);
+    expect(records[0]).toMatchObject({
+      actor: expect.stringMatching(/^[a-f0-9]{64}$/),
+      target: expect.stringMatching(/^[a-f0-9]{64}$/),
+    });
+    expect(JSON.stringify(records)).not.toContain('private-');
+    const work = vi.fn(async () => {});
+    await expect(
+      telemetry(root, null, async () => {
+        throw Error('down');
+      }).track('deploy', work),
+    ).rejects.toMatchObject({ key: 'audit_invalid' });
+    expect(work).not.toHaveBeenCalled();
+    expect((await audit(file, undefined)).incomplete).toHaveLength(1);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

@@ -66,11 +66,12 @@ export async function fleet(
       lockPath: `${config.lockPath ?? DEFAULT_LOCK_PATH}.${name}`,
     };
     try {
-      const observer = telemetry(cwd);
+      const observer = telemetry(cwd, null, config.auditSink, name);
       if (plan) result.metrics = observer.metrics;
       const runtime = await createRuntime(target, cwd, {
         source: 'fleet',
         tenant: name,
+        signed: observer.signed,
         metrics: observer.metrics,
         readOnly: !write,
       });

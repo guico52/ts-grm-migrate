@@ -231,3 +231,5 @@ SQL 审查的 `levels` 与 `statements` 逐项对应。SAFE 表示识别出的�
 部署配置同时设置 `signedApproval` 和可信的 `verifyTarget`，此模式只允许 deploy 写入。通过制品之外的可信配置提供 project、environment、target、actor、policyVersion 和审批人的 Ed25519 公钥 publicKey（PEM）。verifyTarget 须将 target 与实际实例身份核对。planFile 指向验证后的计划，approvalFile 指向单独的授权文件。相对路径从项目根目录解析，deployBundle 从制品根目录解析。
 
 外部审批服务审核摘要后，使用 Node 的 `sign(null, bytes, privateKey)` 签署 `Buffer.from(approvalPayload(scope, digest, expiresAt))`，保存含 digest、expiresAt（Unix 毫秒）和 signature（base64）的 JSON。授权在过期前只适用于相同待执行状态。克隆库须另行核对外部实例身份。历史改变后需重新审批。后端无需私钥。
+
+对受跟踪的 deploy、启动、fleet、制品、data、rollback，可通过 TGM_AUDIT_ACTOR 和 TGM_AUDIT_TARGET 提供不含敏感信息的执行标识。日志对标识、租户和签名审批人做摘要，仅供关联，不能证明操作者身份。可信链头须单独保管。audit 输出的 incomplete 包括仍在执行或已中断的记录。恢复前查看 outcome 和已提交计数。可提供异步 auditSink(event) 写入外部存储。初始事件投递失败会阻止执行，最终事件投递失败无法撤销已提交变更，重试前先对账。

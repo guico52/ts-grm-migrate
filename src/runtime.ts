@@ -69,6 +69,7 @@ export interface Runtime {
 }
 
 export interface RuntimeOptions {
+  readonly signed?: (digest: string, actor: string) => Promise<void>;
   readonly source?: import('./write-policy.js').WriteContext['source'];
   readonly tenant?: string;
   readonly frozenTarget?: import('./schema/model.js').Schema;
@@ -330,6 +331,7 @@ async function assembleRuntime(
             },
           );
           await guard(files, applied.length, applied);
+          await options.signed?.(digest, scope.actor);
           if (expiresAt <= Date.now()) throw diagnostic('approval_invalid');
         }
       : undefined,

@@ -28,11 +28,12 @@ export async function migrateOnStart(
     throw diagnostic('plan_path');
   if (options.verifyTarget !== undefined && typeof options.verifyTarget !== 'function')
     throw diagnostic('startup_target');
-  const observer = telemetry(cwd);
+  const observer = telemetry(cwd, null, config.auditSink);
   const committed: string[] = [];
   let current: string | undefined;
   const runtime = await createRuntime(config, cwd, {
     source: 'startup',
+    signed: observer.signed,
     metrics: observer.metrics,
     onProgress(event) {
       if (event.kind === 'migration-start') current = event.id;

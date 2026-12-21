@@ -156,8 +156,10 @@ export async function deployBundle(
   const observer = telemetry(
     process.cwd(),
     checksumOf(await readFile(path.join(dir, 'checksums.json'), 'utf8')),
+    guards.auditSink,
   );
   const runtime = await createRuntime(config, dir, {
+    signed: observer.signed,
     metrics: observer.metrics,
     source: 'bundle',
     frozenTarget: model,

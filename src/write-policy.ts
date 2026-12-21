@@ -19,6 +19,7 @@ export type WriteContext = Readonly<{
   schema?: string;
 }>;
 export interface WriteGuards {
+  readonly auditSink?: import('./telemetry.js').AuditSink;
   readonly signedApproval?: import('./approval.js').SignedApproval;
   readonly writePolicy?: (context: WriteContext) => boolean | Promise<boolean>;
   readonly verifyTarget?: (db: SqlQueryable) => Promise<boolean>;

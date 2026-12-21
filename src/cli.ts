@@ -407,11 +407,12 @@ async function execute(
     (!required || !/^[a-f0-9]{64}$/.test(String(flags.get('accept-risk'))))
   )
     throw diagnostic('plan_path');
-  const observer = telemetry(cwd);
+  const observer = telemetry(cwd, null, config.auditSink);
   if (['deploy', 'rollback', 'data'].includes(command) && !flags.has('preview'))
     progress.metrics = observer.metrics;
   const runtime = await createRuntime(config, cwd, {
     source: 'cli',
+    signed: observer.signed,
     metrics: observer.metrics,
     confirm:
       options.confirm ??
