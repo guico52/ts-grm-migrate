@@ -617,3 +617,58 @@ it('checks permissions and orders both halves of object replacement', async () =
   objects[0]!.permission = 'select denied';
   await expect(objectPlan(db, 'postgres', ['app'], objects)).rejects.toThrow();
 });
+it.skipIf(!engine)(
+  'reverses a new default, comment and unique constraint on PostgreSQL',
+  async () => {
+    const { reverse } = await import('../src/evolution');
+    const { PostgresDdlGenerator } = await import('../src/ddl-entry');
+    const { toSqlFile } = await import('../src/migrator');
+    const column = {
+      name: 'n',
+      length: undefined,
+      type: 'integer',
+      nullable: true,
+      ordinal: 1,
+      autoIncrement: false,
+      default: undefined,
+      comment: undefined,
+    };
+    const table = { name: 'labels', columns: [column], constraints: [], indexes: [] };
+    const from = { tables: [table] };
+    const to = {
+      tables: [
+        {
+          ...table,
+          columns: [{ ...column, default: '7', comment: 'tag' }],
+          constraints: [
+            { kind: 'UNIQUE' as const, columns: ['n'], name: 'uq_label', implicit: undefined },
+          ],
+        },
+      ],
+    };
+    const ddl = new PostgresDdlGenerator();
+    const file = (id: string, sql: string) => ({ id, sql, sortKey: id, checksum: checksumOf(sql) });
+    const files = [
+      file('001', toSqlFile(ddl.createStatements(from))),
+      file(
+        '002',
+        toSqlFile(ddl.statements(new SchemaDiffer('postgres').diff(from, to), { from, to })),
+      ),
+    ];
+    const result = await reverse(
+      { dialect: 'postgres', database: {}, models: ['./tests/model/model.ts'] },
+      process.cwd(),
+      '.',
+      files,
+      new Map<string, import('../src/schema/model').Schema>([
+        ['001', from],
+        ['002', to],
+      ]),
+      engine,
+      false,
+    );
+    expect(result).toMatchObject({ verified: true, manual: false });
+    expect('sql' in result && result.sql).toMatch(/drop default/i);
+  },
+  90000,
+);

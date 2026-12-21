@@ -104,6 +104,19 @@ export async function reverse(
     to: m.from,
   }));
   const undone = await renameSchema(to, restore, dialect, inverse, false, config.schema);
+  // In a model, undefined leaves metadata unmanaged. When undoing an explicit
+  // addition we must request its removal, then prove the result by replay.
+  for (const table of restore.tables) {
+    const current = undone.from.tables.find((t) => t.name === table.name);
+    table.columns = table.columns.map((column) => {
+      const next = current?.columns.find((c) => c.name === column.name);
+      return {
+        ...column,
+        ...(column.comment === undefined && next?.comment ? { comment: '' } : {}),
+        ...(column.default === undefined && next?.default ? { default: '' } : {}),
+      };
+    });
+  }
   const backwards = differ.diff(undone.from, restore);
   const sql = toSqlFile([
     ...undone.sql,
