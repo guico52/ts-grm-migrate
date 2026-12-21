@@ -4,6 +4,7 @@ import { branchPlan } from './branches.js';
 import { bindConstraintNames, checkpoint, publishCheckpoint } from './checkpoints.js';
 import type { Report } from './cli/json.js';
 import type { MigrateConfig } from './config.js';
+import { progressSQL } from './data.js';
 import { diagnostic } from './diagnostics/error.js';
 import { SchemaDiffer } from './differ.js';
 import { draftBase, loadDraft, saveDraft, withDraftFiles } from './drafts.js';
@@ -100,7 +101,7 @@ export async function workflow(
     plan: ['offline', 'pending', 'out'],
     lint: ['sarif'],
     graph: ['out', 'other'],
-    create: ['name', 'rollback'],
+    create: ['name', 'rollback', 'progress-table'],
     history: ['markdown'],
     diff: [],
   };
@@ -218,7 +219,7 @@ export async function workflow(
       if (typeof name !== 'string' || !name.trim()) throw diagnostic('flow_workflow_4');
       const id = nextMigrationId(files, name);
       if (head && id <= head.id) throw diagnostic('flow_workflow_5');
-      const sql = '-- Add reviewed SQL here.\n';
+      const sql = flags.has('progress-table') ? `${progressSQL}\n` : '-- Add reviewed SQL here.\n';
       await store.write({ id, sortKey: id, sql, checksum: checksumOf(sql) });
       if (flags.has('rollback')) {
         await mkdir(path.join(dir, 'rollback'), { recursive: true });

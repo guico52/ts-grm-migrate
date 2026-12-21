@@ -123,7 +123,7 @@ tgm deploy --require-plan review.json.verified.json
 
 ### 数据回填
 
-先通过受审 SQL 创建进度表，并将该表实际名称加入 excludeTables，或在模型中管理。Oracle 未加引号的表名为大写。使用事务型存储引擎。
+运行 `tgm create -n progress --progress-table` 生成进度表迁移，审阅后部署，并将该表实际名称加入 excludeTables，或在模型中管理。Oracle 未加引号的表名为大写。使用事务型存储引擎。
 
 ```sql
 CREATE TABLE tgm_progress (
@@ -134,7 +134,7 @@ CREATE TABLE tgm_progress (
 );
 ```
 
-`tgm data --id names --script ./names.mts --lockfile yarn.lock --batches 10 --json` 每次最多执行十批，省略 --batches 时执行一批。重复运行到 done 为 true。脚本默认导出符合 DataBatch 的异步函数，参数为事务连接和从 0 开始的游标，返回递增安全整数或完成标记 null。仅用传入连接执行幂等 DML。每批和游标一起提交。中断后以原 ID 恢复，脚本或锁文件发生变化时停止。使用冻结安装并固定所有本地辅助模块，摘要只覆盖入口脚本和锁文件。禁止在模块加载时写入、执行 DDL、手动提交或依赖外部副作用。
+`tgm data --id names --script ./names.mts --lockfile yarn.lock --batches 10 --json` 每次最多执行十批，省略 --batches 时执行一批。重复运行到 done 为 true。脚本默认导出符合 DataBatch 的异步函数，参数为事务连接和从 0 开始的游标，返回递增安全整数或完成标记 null。仅用传入连接执行幂等 DML。每批和游标一起提交。中断后以原 ID 恢复，脚本或锁文件发生变化时停止。使用冻结安装并固定所有本地辅助模块，默认摘要只覆盖入口脚本和锁文件。用 `--inputs DIR` 将专用辅助目录的相对路径和文件内容一并纳入摘要，不跟随符号链接，目录外依赖仍需自行固定。用 `--preview` 离线读取摘要（不导入任务），执行时传 `--digest SHA256` 先校验再导入。禁止在模块加载时写入、执行 DDL、手动提交或依赖外部副作用。
 
 ### 部署包与历史压缩
 

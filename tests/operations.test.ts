@@ -245,3 +245,29 @@ it('rejects malformed job dependencies before applying the prefix', async () => 
   expect((await cli('deploy')).diagnostic).toBe('data_invalid');
   expect(db.prepare("pragma table_info('items')").all()).toHaveLength(0);
 });
+it('previews inputs without importing code and pins a tree of local helper files', async () => {
+  const inputs = path.join(root, 'helpers'),
+    file = path.join(root, 'job.mts'),
+    lock = path.join(root, 'lockfile');
+  await mkdir(inputs);
+  const helper = path.join(inputs, 'steps.mts');
+  await writeFile(helper, 'export const finish=null');
+  await writeFile(lock, '1');
+  await writeFile(file, 'throw Error("must not load");');
+  const data = (...args: string[]) =>
+    cli('data', '--id', 'pin', '--script', file, '--inputs', inputs, '--lockfile', lock, ...args);
+  expect((await data('--preview')).ok).toBe(true);
+  expect((await cli('create', '-n', 'progress', '--progress-table')).ok).toBe(true);
+  expect((await cli('deploy')).ok).toBe(true);
+  await writeFile(
+    file,
+    "import { finish } from './helpers/steps.mts';export default async()=>finish",
+  );
+  const { digest } = await data('--preview');
+  await writeFile(helper, 'export const finish=1');
+  expect((await data('--digest', digest)).diagnostic).toBe('data_changed');
+  await writeFile(helper, 'export const finish=null');
+  expect(await data('--digest', digest)).toMatchObject({ done: true, digest });
+  await writeFile(helper, 'export const finish=2');
+  expect((await data()).diagnostic).toBe('data_changed');
+});

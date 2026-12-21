@@ -1,9 +1,10 @@
-import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { lstat, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { diagnostic } from './diagnostics/error.js';
+import { DiagnosticError, diagnostic } from './diagnostics/error.js';
 import type { DialectName } from './dialect.js';
-import type { SqlExecutor } from './executor.js';
+import { isConfirmedRollback, type SqlExecutor } from './executor.js';
 import type { SqlQueryable } from './sql.js';
 import { checksumOf } from './store.js';
 
@@ -14,17 +15,32 @@ export interface DataJob {
   batch: DataBatch;
   limit: number;
 }
-export async function loadDataJob(
-  cwd: string,
-  flags: ReadonlyMap<string, true | string>,
-): Promise<DataJob> {
+export const progressSQL =
+  'create table tgm_progress(job_id varchar(80) not null primary key,digest varchar(64) not null,position_value decimal(18,0) not null,finished int not null);';
+
+async function inputTree(root: string, relative = ''): Promise<string> {
+  const file = path.join(root, relative);
+  const info = await lstat(file);
+  if (info.isFile())
+    return createHash('sha256')
+      .update(await readFile(file))
+      .digest('hex');
+  if (!info.isDirectory()) throw diagnostic('data_invalid');
+  const entries = [];
+  for (const name of (await readdir(file)).sort()) {
+    entries.push([name, await inputTree(root, path.join(relative, name))]);
+  }
+  return checksumOf(JSON.stringify(entries));
+}
+
+export async function dataInputs(cwd: string, flags: ReadonlyMap<string, true | string>) {
   const id = flags.get('id'),
     script = flags.get('script'),
     lock = flags.get('lockfile'),
     limit = Number(flags.get('batches') ?? 1);
   if (
     typeof id !== 'string' ||
-    !/^[\w-]{1,80}$/.test(id) ||
+    !/^\w[\w-]{0,79}$/.test(id) ||
     typeof script !== 'string' ||
     !/\.m?ts$/.test(script) ||
     typeof lock !== 'string' ||
@@ -35,14 +51,27 @@ export async function loadDataJob(
   )
     throw diagnostic('data_invalid');
   const file = path.resolve(cwd, script);
+  const inputs = flags.get('inputs');
+  if (inputs !== undefined && (typeof inputs !== 'string' || !inputs.trim()))
+    throw diagnostic('data_invalid');
   const fingerprint = async () =>
     checksumOf(
       JSON.stringify([
         await readFile(file, 'utf8'),
         await readFile(path.resolve(cwd, lock), 'utf8'),
+        ...(inputs ? [await inputTree(path.resolve(cwd, inputs))] : []),
       ]),
     );
   const digest = await fingerprint();
+  if (flags.has('digest') && flags.get('digest') !== digest) throw diagnostic('data_changed');
+  return { file, id, limit, digest, fingerprint };
+}
+
+export async function loadDataJob(
+  cwd: string,
+  flags: ReadonlyMap<string, true | string>,
+): Promise<DataJob> {
+  const { file, id, limit, digest, fingerprint } = await dataInputs(cwd, flags);
   const { default: batch } = await import(`${pathToFileURL(file).href}?sha=${digest}`);
   if (typeof batch !== 'function' || digest !== (await fingerprint()))
     throw diagnostic('data_invalid');
@@ -99,11 +128,17 @@ export async function runBatches(db: SqlExecutor, dialect: DialectName, job: Dat
   while (!done && batches < limit) {
     const work = async (tx: SqlQueryable) => {
       const { rows } = await tx.query(
-        `select digest, position_value, finished from tgm_progress where job_id=${param(1)}`,
+        `select job_id, digest, position_value, finished from tgm_progress where job_id=${param(1)}`,
         [id],
       );
       const row = rows[0];
       if (row) {
+        if (
+          rows.length !== 1 ||
+          (row.job_id ?? row.JOB_ID) !== id ||
+          ![0, 1].includes(Number(row.finished ?? row.FINISHED))
+        )
+          throw diagnostic('data_invalid');
         if ((row.digest ?? row.DIGEST) !== digest) throw diagnostic('data_changed');
         cursor = Number(row.position_value ?? row.POSITION_VALUE);
         if (!Number.isSafeInteger(cursor) || cursor < 0) throw diagnostic('data_invalid');
@@ -126,9 +161,20 @@ export async function runBatches(db: SqlExecutor, dialect: DialectName, job: Dat
       );
       batches++;
     };
-    if (db.dataTransaction) await db.dataTransaction(work);
-    else if (dialect === 'mysql' || dialect === 'oracle') throw diagnostic('data_invalid');
-    else await db.executeStatements([], work);
+    try {
+      if (db.dataTransaction) await db.dataTransaction(work);
+      else if (dialect === 'mysql' || dialect === 'oracle') throw diagnostic('data_invalid');
+      else await db.executeStatements([], work);
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        isConfirmedRollback(error) &&
+        error.cause instanceof DiagnosticError &&
+        error.cause.key === 'data_changed'
+      )
+        throw error.cause;
+      throw error;
+    }
   }
   return { id, digest, batches, cursor, done };
 }

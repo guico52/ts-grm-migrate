@@ -14,7 +14,7 @@ import { type CliLanguage, type CliMessages, messages } from './cli/messages.js'
 import type { ParsedArgs, RunOptions } from './cli/types.js';
 import type { MigrateConfig } from './config.js';
 import { loadConfig } from './config.js';
-import { loadDataJob } from './data.js';
+import { dataInputs, loadDataJob } from './data.js';
 import { diagnostic } from './diagnostics/error.js';
 import type { DestructiveChange, Diff } from './diff/types.js';
 import type { SchemaDrift } from './drift.js';
@@ -45,6 +45,7 @@ const commands = [
   ...workflowCommands,
 ];
 const BOOLEAN_FLAGS = new Set([
+  'progress-table',
   'init-snapshot',
   'preview',
   'markdown',
@@ -269,7 +270,7 @@ async function execute(
   }
 
   const allowed: Record<string, string[]> = {
-    data: ['id', 'script', 'lockfile', 'batches'],
+    data: ['id', 'script', 'lockfile', 'batches', 'inputs', 'preview', 'digest'],
     rollback: ['steps', 'to', 'preview', 'digest'],
     deploy: ['strict', 'require-plan', 'accept-risk'],
     doctor: [],
@@ -293,6 +294,12 @@ async function execute(
   }
   if ((command === 'dev' || command === 'push') && config.renames?.length)
     throw diagnostic('rename_requires_generate');
+  if (command === 'data' && flags.has('preview')) {
+    const { id, digest } = await dataInputs(cwd, flags);
+    report?.({ summary: { id, digest } });
+    log(JSON.stringify({ id, digest }));
+    return 0;
+  }
   if (command === 'doctor') {
     const { doctor } = await import('./doctor.js');
     const summary = await doctor({ ...config, language }, cwd);

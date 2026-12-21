@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { bindConstraintNames } from '../src/checkpoints';
-import { type DataJob, runBatches } from '../src/data';
+import { type DataJob, progressSQL, requireData, runBatches } from '../src/data';
 import { MysqlDdlGenerator, SchemaDiffer } from '../src/ddl-entry';
 import { splitOracleSql } from '../src/executor/oracle';
 import { assessImpact } from '../src/planner';
@@ -39,9 +39,7 @@ for (const dialect of ['postgres', 'mysql', 'mssql', 'oracle'] as const) {
         async ({ executor: db, introspector, ddl }) => {
           const sql = async (s: string) => db.query(s);
           const tables = async () => (await introspector.introspect()).tables;
-          await sql(
-            'create table tgm_progress(job_id varchar(80) primary key,digest varchar(64) not null,position_value decimal(18,0) not null,finished int not null)',
-          );
+          await sql(progressSQL.slice(0, -1));
           await sql('create table data_log(n int)');
           const job: DataJob = {
             id: 'resume',
@@ -66,6 +64,10 @@ for (const dialect of ['postgres', 'mysql', 'mssql', 'oracle'] as const) {
             ).rejects.toThrow();
             expect((await sql('select * from data_log')).rows).toHaveLength(0);
             expect(await runBatches(db, dialect, job)).toMatchObject({ done: true, cursor: 1 });
+            await requireData(db, dialect, job);
+            await expect(
+              requireData(db, dialect, { ...job, digest: 'c'.repeat(64) }),
+            ).rejects.toThrow();
             expect((await runBatches(db, dialect, job)).batches).toBe(0);
             expect((await sql('select * from data_log')).rows).toHaveLength(1);
           } finally {
