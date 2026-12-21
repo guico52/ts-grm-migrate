@@ -49,7 +49,7 @@ try {
       private: true,
       type: 'module',
       dependencies: { 'ts-grm-migrate': `file:${archive}` },
-      devDependencies: { typescript: '5.9.3', 'drizzle-orm': '0.45.1' },
+      devDependencies: { typescript: '5.9.3', 'drizzle-orm': '0.45.1', typeorm: '0.3.28' },
     }),
   );
   // 普通安装：@ts-grm/* 已标记为 optional peer，npm 7+ 不会自动安装它们。
@@ -63,7 +63,8 @@ try {
   const lock = JSON.parse(await readFile(path.join(app, 'package-lock.json'), 'utf8'));
   const locked = Object.keys(lock.packages ?? {}).filter((name) => name.includes('@ts-grm/'));
   assert.deepEqual(locked, [], 'package-lock must not resolve @ts-grm/*');
-  run(process.execPath, ['node_modules/ts-grm-migrate/docs/examples/drizzle.mjs'], app);
+  for (const name of ['drizzle', 'typeorm'])
+    run(process.execPath, [`node_modules/ts-grm-migrate/docs/examples/${name}.mjs`], app);
 
   await writeFile(
     path.join(app, 'tsconfig.json'),

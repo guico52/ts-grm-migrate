@@ -1,0 +1,9 @@
+{
+  "name": "tgm-adapter-contract-tests",
+  "private": true,
+  "type": "module",
+  "exports": "./index.mjs",
+  "peerDependencies": {
+    "ts-grm-migrate": ">=0.1.0-alpha.11"
+  }
+}
