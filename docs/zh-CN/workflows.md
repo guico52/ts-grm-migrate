@@ -149,3 +149,5 @@ CREATE TABLE tgm_progress (
 ### 提交前与 CI
 
 日常开发用 `dev -n name` 生成并执行，需先审阅时用 `generate -n name` 离线生成。提交前运行 `tgm review --json` 检查全部 SQL、文件完整性及末尾快照与模型差异。纯 SQL 历史无末尾快照时 differences 为 null，须重放确认。风险或差异返回 1。运行 `tgm ci --json` 可在同一锁内审查并隔离重放，SQLite 默认 memory，服务端显式选择 --target docker 或 podman。审核可信历史后可向 ci 传 --accept-risk 和 review 的 digest，输入变化需重审。不要自动批准。该摘要针对从空库开始的完整历史，生产仍需 plan --pending、verify --plan 和 deploy --require-plan。
+
+在 SQL 文件开头的注释区写入 `-- tgm:requires-data names <64位小写十六进制摘要>`，指定前置任务。进度表缺失、任务未完成或摘要不符时在该文件前停止，不写失败记录。此前文件已提交。完成任务后，重新生成过期计划并部署。空库隔离重放只验证结构，unverifiedDataJobs 列出未验证的数据任务，需另在升级副本验证行值。

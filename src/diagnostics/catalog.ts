@@ -32,6 +32,10 @@ export const diagnostics = {
     en: 'Script or dependency lock changed. Restore the pinned inputs before resuming.',
     'zh-CN': '脚本或依赖锁文件已变动，请恢复原始输入后再继续。',
   },
+  data_required: {
+    en: 'Complete data job {0} with the required digest before deploying this file. Check tgm_progress and retry deploy.',
+    'zh-CN': '请核对 tgm_progress，按指定摘要完成数据任务 {0} 后重新部署此文件。',
+  },
   data_invalid: {
     en: 'Expected a TypeScript batch, pinned lockfile and advancing integer cursor.',
     'zh-CN': '需要 TypeScript 批处理、锁文件及递增整数游标。',

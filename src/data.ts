@@ -49,6 +49,40 @@ export async function loadDataJob(
   return { id, digest, batch, limit };
 }
 
+function parameter(dialect: DialectName, n: number) {
+  return dialect === 'postgres'
+    ? `$${n}`
+    : dialect === 'mssql'
+      ? `@p${n}`
+      : dialect === 'oracle'
+        ? `:${n}`
+        : '?';
+}
+
+// Only registered for disposable databases after their empty schema has been checked.
+export const replayRequirements = new WeakMap<SqlQueryable, Set<string>>();
+export async function requireData(
+  db: SqlQueryable,
+  dialect: DialectName,
+  job: { id: string; digest: string },
+) {
+  const result = await db
+    .query(
+      `select job_id,digest,finished from tgm_progress where job_id=${parameter(dialect, 1)}`,
+      [job.id],
+    )
+    .catch(() => null);
+  const row = result?.rows[0];
+  if (
+    !row ||
+    result?.rows.length !== 1 ||
+    (row.job_id ?? row.JOB_ID) !== job.id ||
+    (row.digest ?? row.DIGEST) !== job.digest ||
+    Number(row.finished ?? row.FINISHED) !== 1
+  )
+    throw diagnostic('data_required', job.id);
+}
+
 export async function runBatches(db: SqlExecutor, dialect: DialectName, job: DataJob) {
   const { id, digest, batch, limit } = job;
   if (
@@ -58,14 +92,7 @@ export async function runBatches(db: SqlExecutor, dialect: DialectName, job: Dat
     !/^[0-9a-f]{64}$/.test(digest)
   )
     throw diagnostic('data_invalid');
-  const param = (n: number) =>
-    dialect === 'postgres'
-      ? `$${n}`
-      : dialect === 'mssql'
-        ? `@p${n}`
-        : dialect === 'oracle'
-          ? `:${n}`
-          : '?';
+  const param = (n: number) => parameter(dialect, n);
   let batches = 0,
     done = false,
     cursor = 0;

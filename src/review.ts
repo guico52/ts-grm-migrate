@@ -64,6 +64,7 @@ export function reviewFile(file: MigrationFile, dialect: DialectName) {
   // Executable comments, procedural bodies and escaping modes need human review.
   if (
     !statements.length ||
+    policy.requiresData ||
     policy.before ||
     policy.after ||
     policy.transaction === 'off' ||

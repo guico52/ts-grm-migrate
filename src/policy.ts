@@ -6,6 +6,7 @@ export interface FilePolicy {
   transaction?: 'off' | 'on';
   lockTimeout?: number;
   statementTimeout?: number;
+  requiresData?: { id: string; digest: string };
   before?: string;
   after?: string;
 }
@@ -21,7 +22,11 @@ export function filePolicy(sql: string, dialect: DialectName): FilePolicy {
     const key = match[1]!,
       value = match[2]!;
     seen.add(key);
-    if (key === 'before' || key === 'after') {
+    if (key === 'requires-data') {
+      const data = value.match(/^(\w[\w-]{0,79})\s+([0-9a-f]{64})$/);
+      if (!data) throw diagnostic('data_invalid');
+      policy.requiresData = { id: data[1]!, digest: data[2]! };
+    } else if (key === 'before' || key === 'after') {
       if (!/^select\s/i.test(value) || value.includes(';')) throw diagnostic('flow_policy_2');
       policy[key] = value;
     } else if (dialect !== 'postgres') throw diagnostic('flow_policy_3', key, dialect);

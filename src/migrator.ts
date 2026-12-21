@@ -1,5 +1,5 @@
 import { validateAllowDropTables } from './config.js';
-import { type DataJob, runBatches } from './data.js';
+import { type DataJob, replayRequirements, requireData, runBatches } from './data.js';
 import { SqliteDdlGenerator } from './ddl/sqlite.js';
 import type { DdlGenerator } from './ddl.js';
 import { asError, DiagnosticAggregateError, diagnostic, formatError } from './diagnostics/error.js';
@@ -508,6 +508,12 @@ export class Migrator {
     // failed 同时表示未完成的尝试：只有 resolve 能解除阻塞。
     const language = this._options.driftLanguage ?? 'en';
     const policy = filePolicy(file.sql, this._options.ddl.dialect);
+    if (policy.requiresData) {
+      const isolated = replayRequirements.get(this._options.executor);
+      if (isolated) isolated.add(policy.requiresData.id);
+      else
+        await requireData(this._options.executor, this._options.ddl.dialect, policy.requiresData);
+    }
     this._options.onProgress?.({ kind: 'migration-start', id: file.id });
     await this._options.history.markFailed(
       file.id,

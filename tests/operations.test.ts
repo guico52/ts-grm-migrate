@@ -221,3 +221,27 @@ it('combines offline review and isolated replay without changing the application
   expect((await cli('ci', '--target', 'production')).ok).toBe(false);
   expect(db.prepare('select * from sqlite_master').all()).toHaveLength(0);
 });
+it('stops before marking DDL failed and resumes only after the exact job completes', async () => {
+  const digest = 'a'.repeat(64);
+  await writeFile(path.join(dir, '001.sql'), 'create table items(n int);');
+  const contract = path.join(dir, '002.sql');
+  await writeFile(contract, `-- tgm:requires-data job ${digest}\ncreate index ix on items(n);`);
+  expect(await cli('deploy')).toMatchObject({ applied: ['001'], diagnostic: 'data_required' });
+  db.exec(
+    "create table tgm_progress(job_id text primary key,digest text,finished int); insert into tgm_progress values ('job','wrong',1)",
+  );
+  expect((await cli('deploy')).diagnostic).toBe('data_required');
+  db.prepare('update tgm_progress set digest=?,finished=0').run(digest);
+  expect((await cli('deploy')).diagnostic).toBe('data_required');
+  expect((await cli('validate')).ok).toBe(true);
+  expect(db.prepare("pragma index_list('items')").all()).toHaveLength(0);
+  db.exec('update tgm_progress set finished=1');
+  expect((await cli('deploy')).applied).toEqual(['002']);
+  expect((await cli('verify', '--target', 'memory')).unverifiedDataJobs).toEqual(['job']);
+});
+it('rejects malformed job dependencies before applying the prefix', async () => {
+  await writeFile(path.join(dir, '001.sql'), 'create table items(n int);');
+  await writeFile(path.join(dir, '002.sql'), '-- tgm:requires-data job bad\ndrop table items;');
+  expect((await cli('deploy')).diagnostic).toBe('data_invalid');
+  expect(db.prepare("pragma table_info('items')").all()).toHaveLength(0);
+});

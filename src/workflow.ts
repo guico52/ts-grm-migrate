@@ -455,10 +455,14 @@ export async function workflow(
         { ...config, migrationsDir, lockPath: `${lock.path}.replay` },
         cwd,
         flags.get('target') ?? (command === 'ci' && dialect === 'sqlite' ? 'memory' : undefined),
-        async (runtime) => {
+        async (runtime, dataRequirements) => {
           const result = await runtime.migrator.deploy(async (loaded) =>
             assertFiles(replayFiles, loaded),
           );
+          if (dataRequirements.size) {
+            log(`Schema replay only | ${[...dataRequirements].join(', ')}`);
+            report?.({ summary: { unverifiedDataJobs: [...dataRequirements] } });
+          }
           const model = managed(await runtime.targetSchema(), config);
           const current = await actual(runtime, config);
           const count =

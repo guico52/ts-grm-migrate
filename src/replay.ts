@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import type { MigrateConfig } from './config.js';
+import { replayRequirements } from './data.js';
 import { diagnostic } from './diagnostics/error.js';
 import { createRuntime, type Runtime } from './runtime.js';
 
@@ -25,16 +26,19 @@ export async function replayTarget<T>(
   config: MigrateConfig,
   cwd: string,
   target: unknown,
-  fn: (runtime: Runtime) => Promise<T>,
+  fn: (runtime: Runtime, dataRequirements: Set<string>) => Promise<T>,
 ): Promise<T> {
   const dialect = config.dialect ?? 'postgres';
   const open = async (fresh: MigrateConfig) => {
+    const dataRequirements = new Set<string>();
     const runtime = await createRuntime(fresh, cwd);
     try {
       const schema = await runtime.introspector.introspect();
       if (schema.tables.length) throw diagnostic('flow_replay_1');
-      return await fn(runtime);
+      replayRequirements.set(runtime.executor, dataRequirements);
+      return await fn(runtime, dataRequirements);
     } finally {
+      replayRequirements.delete(runtime.executor);
       await runtime.close();
     }
   };
