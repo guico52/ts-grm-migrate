@@ -15,6 +15,25 @@ describe('upstream metadata contract', () => {
     createSchema({ createSchema: async () => ({ tableDefs }) } as unknown as SqlClient);
 
   it.each([
+    { defs: [{ ...table, columns: [{ ...column, type: { kind: 'OTHER' } }] }] },
+    { defs: [{ ...table, constraints: [{ kind: 'PRIMARY_KEY', columns: [column, column] }] }] },
+    ...['missing', 'item'].map((name) => ({
+      defs: [
+        {
+          ...table,
+          constraints: [
+            {
+              kind: 'FOREIGN_KEY',
+              cascade: 'NONE',
+              columns: [column],
+              referencedColumns: [
+                { name: name === 'item' ? 'absent' : 'id', declaringTable: { name } },
+              ],
+            },
+          ],
+        },
+      ],
+    })),
     { defs: undefined },
     { defs: {} },
     { defs: [null] },
@@ -51,6 +70,22 @@ describe('upstream metadata contract', () => {
     await expect(read(defs)).rejects.toThrow(
       /tableDefs.*@ts-grm\/core@0\.0\.\d+.*@ts-grm\/sql@0\.0\.\d+/,
     );
+  });
+
+  it('validates forward references after collecting all tables', async () => {
+    const child = {
+      ...table,
+      name: 'child',
+      constraints: [
+        {
+          kind: 'FOREIGN_KEY',
+          cascade: 'NONE',
+          columns: [column],
+          referencedColumns: [{ ...column, declaringTable: table }],
+        },
+      ],
+    };
+    expect(await read([child, table])).toEqual([child, table]);
   });
 
   it('accepts a deliberately empty model registry', async () => {

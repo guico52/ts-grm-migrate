@@ -150,7 +150,24 @@ export async function createSchema(client: SqlClient): Promise<ReadonlyArray<Tab
   const schema = await client.createSchema();
   const defs = (schema as unknown as { tableDefs?: unknown } | null)?.tableDefs;
   if (!Array.isArray(defs)) throw metadataError('tableDefs');
-  const tables = new Set<string>();
+  const tables = new Map<string, Set<string>>();
+  const references: { location: string; columns: ColumnDef[] }[] = [];
+  const kinds = new Set([
+    'STR',
+    'TEXT',
+    'I8',
+    'I16',
+    'I32',
+    'I64',
+    'F32',
+    'F64',
+    'NUM',
+    'DATETIME',
+    'BOOL',
+    'BINARY',
+    'JSON',
+    'JSONB',
+  ]);
   for (const [i, table] of defs.entries()) {
     const path = `tableDefs[${i}]`;
     if (
@@ -162,13 +179,13 @@ export async function createSchema(client: SqlClient): Promise<ReadonlyArray<Tab
     ) {
       throw metadataError(path);
     }
-    tables.add(table.name);
     const columns = new Set<string>();
+    tables.set(table.name, columns);
     for (const [j, column] of table.columns.entries()) {
       if (
         !named(column) ||
         columns.has(column.name) ||
-        typeof column.type?.kind !== 'string' ||
+        !kinds.has(column.type?.kind) ||
         typeof column.nullable !== 'boolean'
       ) {
         throw metadataError(`${path}.columns[${j}]`);
@@ -183,6 +200,7 @@ export async function createSchema(client: SqlClient): Promise<ReadonlyArray<Tab
             !named(constraint.column) ||
             !columns.has(constraint.column.name) ||
             !Array.isArray(constraint.values) ||
+            !constraint.values.length ||
             !constraint.values.every((v: unknown) => typeof v === 'string' || typeof v === 'number')
           )
             throw metadataError(location);
@@ -193,6 +211,8 @@ export async function createSchema(client: SqlClient): Promise<ReadonlyArray<Tab
           if (
             !Array.isArray(constraint.columns) ||
             !constraint.columns.length ||
+            new Set(constraint.columns.map((c: ColumnDef) => c?.name)).size !==
+              constraint.columns.length ||
             !constraint.columns.every((c: ColumnDef) => named(c) && columns.has(c.name))
           )
             throw metadataError(location);
@@ -211,11 +231,20 @@ export async function createSchema(client: SqlClient): Promise<ReadonlyArray<Tab
               ))
           )
             throw metadataError(location);
+          if (constraint.kind === 'FOREIGN_KEY')
+            references.push({ location, columns: constraint.referencedColumns });
           break;
         default:
           throw metadataError(location);
       }
     }
+  }
+  for (const { location, columns } of references) {
+    if (
+      new Set(columns.map((c) => c.name)).size !== columns.length ||
+      columns.some((c) => !tables.get(c.declaringTable.name)?.has(c.name))
+    )
+      throw metadataError(location);
   }
   return defs;
 }
