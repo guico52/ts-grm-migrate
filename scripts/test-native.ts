@@ -8,8 +8,20 @@ import path from 'node:path';
 const npm = process.env.npm_execpath;
 assert(npm && /npm-cli\.js$/.test(npm), 'Use npm run test:native');
 const cwd = await mkdtemp(path.join(tmpdir(), 'tgm native 中文 '));
-const run = (...args: string[]) =>
-  execFileSync(process.execPath, args, { cwd, encoding: 'utf8', timeout: 180000 });
+let stage = 'pack';
+function run(label: string, ...args: string[]) {
+  stage = label;
+  return execFileSync(process.execPath, args, { cwd, encoding: 'utf8', timeout: 180000 });
+}
+function reportFailure(label: string, error: unknown) {
+  if (process.env.GITHUB_ACTIONS !== 'true') return;
+  const failure = error as NodeJS.ErrnoException & { status?: number; stderr?: string };
+  const codes =
+    String(failure.stderr ?? '').match(/\b(?:ERR_[A-Z_]+|E[A-Z]{3,}|SQLITE_[A-Z_]+)\b/g) ?? [];
+  console.error(
+    `::error title=Native upgrade::${label} failed (${failure.code ?? failure.status ?? 'unknown'}). ${[...new Set(codes)].slice(0, 5).join(', ')}`,
+  );
+}
 try {
   const packed = execFileSync(
     process.execPath,
@@ -31,7 +43,7 @@ try {
       },
     }),
   );
-  run(npm, 'install', '--no-fund', '--no-audit');
+  run('clean install', npm, 'install', '--no-fund', '--no-audit');
   const current = path.join('node_modules', 'ts-grm-migrate', 'dist', 'bin.mjs');
   const old = path.join('node_modules', 'old-migrate', 'dist', 'bin.mjs');
   const model = '模型 # %.mts';
@@ -43,21 +55,24 @@ try {
     path.join(cwd, 'ts-grm-migrate.config.mjs'),
     `export default {dialect:'sqlite',database:{file:'./app.db'},models:['./${model}'],migrationsDir:'./history'}`,
   );
-  run(old, 'dev', '-n', 'initial');
+  run('alpha.11 migration', old, 'dev', '-n', 'initial');
   const dir = path.join(cwd, 'history');
   const first = path.join(dir, (await readdir(dir))[0]!);
   const bytes = await readFile(first);
   run(
+    'insert fixture',
     '--input-type=module',
     '-e',
     `import DB from 'better-sqlite3';new DB('app.db').exec("insert into ITEM(ID,NAME) values(1,'keep')")`,
   );
-  run(current, 'verify', '--target', 'memory', '--init-snapshot');
-  assert.equal(JSON.parse(run(current, 'doctor', '--json')).ok, true);
-  assert.deepEqual(JSON.parse(run(current, 'deploy', '--strict', '--json')).applied, []);
-  run(current, 'diff');
+  run('verify', current, 'verify', '--target', 'memory', '--init-snapshot');
+  assert.equal(JSON.parse(run('doctor', current, 'doctor', '--json')).ok, true);
+  assert.deepEqual(JSON.parse(run('deploy', current, 'deploy', '--strict', '--json')).applied, []);
+  run('diff', current, 'diff');
+  stage = 'verify history bytes';
   assert.deepEqual(await readFile(first), bytes);
   run(
+    'verify preserved row',
     '--input-type=module',
     '-e',
     `import DB from 'better-sqlite3';if(new DB('app.db').prepare('select NAME from ITEM where ID=1').pluck().get()!=='keep')process.exit(1)`,
@@ -67,6 +82,13 @@ try {
     process.version,
     'PASS clean install, native model paths, SQLite upgrade and data preservation',
   );
+} catch (error) {
+  reportFailure(stage, error);
+  throw error;
 } finally {
-  await rm(cwd, { recursive: true, force: true });
+  // Windows may briefly retain handles on freshly installed native modules.
+  await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 }).catch((error) => {
+    reportFailure('cleanup', error);
+    throw error;
+  });
 }
