@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { idempotent } from '../src/artifacts';
+import { idempotent, sqlServerBundle } from '../src/artifacts';
 import { bindConstraintNames } from '../src/checkpoints';
 import { type DataJob, progressSQL, requireData, runBatches } from '../src/data';
 import { MysqlDdlGenerator, SchemaDiffer } from '../src/ddl-entry';
@@ -189,7 +189,8 @@ for (const dialect of ['postgres', 'mysql', 'mssql', 'oracle'] as const) {
             await sql('drop view guarded');
             await sql('drop table native_probe');
           }
-          if (dialect === 'postgres') {
+          if (dialect === 'postgres' || dialect === 'mssql') {
+            const bundle = dialect === 'mssql' ? sqlServerBundle : idempotent;
             const statements = [
               'create table audit(n text)',
               "insert into audit values('one')",
@@ -199,14 +200,16 @@ for (const dialect of ['postgres', 'mysql', 'mssql', 'oracle'] as const) {
               sql,
               checksum: checksumOf(sql),
             }));
-            await sql(idempotent(statements.slice(0, 1)));
-            await sql(idempotent(statements));
-            await sql(idempotent(statements));
+            await sql(bundle(statements.slice(0, 1)));
+            await sql(bundle(statements));
+            await sql(bundle(statements));
             expect((await sql('select * from audit')).rows).toHaveLength(1);
             await sql("update _migrations set checksum='bad'");
-            await expect(sql(idempotent(statements))).rejects.toThrow();
-            await sql('rollback');
+            await expect(sql(bundle(statements))).rejects.toThrow();
+            if (dialect === 'postgres') await sql('rollback');
             await sql('drop table audit,_migrations');
+          }
+          if (dialect === 'postgres') {
             for (const q of [
               ...enumChanges('colour', [], ['red']),
               ...enumChanges('colour', ['red'], ['red', 'blue']),

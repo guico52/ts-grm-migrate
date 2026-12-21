@@ -76,3 +76,45 @@ end $tgm$;
 commit;
 `;
 }
+
+export function sqlServerBundle(files: readonly MigrationFile[], schema = 'dbo') {
+  if (
+    !/^[A-Za-z_]\w{0,127}$/.test(schema) ||
+    !files.length ||
+    new Set(files.map((f) => f.id)).size !== files.length ||
+    files.some(
+      (f) =>
+        !/^[-\w.]{1,255}$/.test(f.id) ||
+        !/^\w{64}$/.test(f.checksum) ||
+        /--\s*tgm[:-]|\b(commit|rollback|transaction|tran|use|return)\b|^\s*go\b/im.test(f.sql),
+    )
+  )
+    throw diagnostic('bundle_invalid');
+  const table = `[${schema}].[_migrations]`;
+  const lock = createHash('sha256').update(schema).digest('hex');
+  const expected = files.map((f, i) => `(N'${f.id}','${f.checksum}',${i + 1})`).join(',');
+  const steps = files
+    .map(
+      (f, i) =>
+        `if @n<=${i} begin exec sys.sp_executesql N'${f.sql.replaceAll("'", "''")}'; insert into ${table}(id,checksum) values(N'${f.id}','${f.checksum}'); end;`,
+    )
+    .join('\n');
+  return `set xact_abort on;
+begin try
+begin transaction;
+declare @r int,@n int;
+exec @r=sys.sp_getapplock @Resource='ts-grm:${lock}',@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=0;
+if @r<0 throw 51000,'Migration lock busy',1;
+if object_id(N'${table}',N'U') is null create table ${table}(id nvarchar(255) collate Latin1_General_100_BIN2 primary key,checksum varchar(64) not null,applied_at datetime2 default sysutcdatetime() not null,rolled_back_at datetime2,failed bit default 0 not null,error nvarchar(max),logs nvarchar(max));
+select @n=count(*) from ${table} with(tablockx,holdlock);
+if exists(select 1 from ${table} h left join (values ${expected}) v(id,checksum,pos) on h.id=v.id collate Latin1_General_100_BIN2 where v.pos is null or v.pos>@n or h.checksum collate Latin1_General_100_BIN2<>v.checksum or h.failed=1 or h.rolled_back_at is not null)
+throw 51001,'Migration history mismatch',1;
+${steps}
+commit;
+end try
+begin catch
+if xact_state()<>0 rollback;
+throw;
+end catch;
+`;
+}

@@ -291,19 +291,19 @@ export async function workflow(
       if (flags.has('format')) {
         if (
           flags.get('format') !== 'sql' ||
-          dialect !== 'postgres' ||
+          (dialect !== 'postgres' && dialect !== 'mssql') ||
           key ||
           flags.has('offline') ||
           !out.endsWith('.sql')
         )
           throw diagnostic('bundle_invalid');
-        const { idempotent } = await import('./artifacts.js');
+        const { idempotent, sqlServerBundle } = await import('./artifacts.js');
         const model = managed(await offlineTools(config, cwd).targetSchema(), config);
         const plan = await matchManifest(manifestPath(cwd, flags.get('plan')), true, (n) =>
           manifest(config, files, points, n, model),
         );
         if (flags.get('accept-risk') !== plan.digest) throw diagnostic('plan_changed');
-        const sql = idempotent(files, config.schema);
+        const sql = (dialect === 'mssql' ? sqlServerBundle : idempotent)(files, config.schema);
         await writeFile(path.resolve(cwd, out), sql, { flag: 'wx' });
         const summary = { checksum: checksumOf(sql), digest: plan.digest };
         report?.({ summary });
