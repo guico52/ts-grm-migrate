@@ -12,6 +12,8 @@ export async function migrateOnStart(
     config?: MigrateConfig | string;
     requirePlan?: string;
     acceptRisk?: string;
+    /** Trusted, read-only identity probe on the locked database session. */
+    verifyTarget?: (db: import('./sql.js').SqlQueryable) => Promise<boolean>;
   } = {},
 ) {
   const cwd = options.cwd ?? process.cwd();
@@ -23,21 +25,40 @@ export async function migrateOnStart(
     options.requirePlan === undefined ? undefined : manifestPath(cwd, options.requirePlan);
   if (options.acceptRisk !== undefined && (!plan || !/^[a-f0-9]{64}$/.test(options.acceptRisk)))
     throw diagnostic('plan_path');
+  if (options.verifyTarget !== undefined && typeof options.verifyTarget !== 'function')
+    throw diagnostic('startup_target');
   const observer = telemetry(cwd);
-  const runtime = await createRuntime(config, cwd, { metrics: observer.metrics });
+  const runtime = await createRuntime(config, cwd, {
+    metrics: observer.metrics,
+    existingSchema: true,
+    existingFile: !!options.verifyTarget,
+  });
   try {
     return await observer.track('deploy', async () => {
-      const guard = plan
-        ? deploymentGuard(config, cwd, runtime, plan, options.acceptRisk, observer.verified)
-        : undefined;
-      const result = await runtime.migrator.deploy(
-        guard
-          ? async (files, count, ids) => {
-              // Restarts with no pending SQL still validate checksums and final drift.
-              if (files.length !== count) await guard(files, count, ids);
-            }
-          : undefined,
+      const guard = deploymentGuard(
+        config,
+        cwd,
+        runtime,
+        plan,
+        options.acceptRisk,
+        observer.verified,
       );
+      const result = await runtime.migrator.deploy(async (files, count, ids) => {
+        if (options.verifyTarget) {
+          try {
+            if (
+              (await options.verifyTarget({
+                query: runtime.executor.query.bind(runtime.executor),
+              })) !== true
+            )
+              throw diagnostic('startup_target');
+          } catch {
+            throw diagnostic('startup_target');
+          }
+        }
+        // Restarts still verify identity, history and final drift.
+        if (files.length !== count) await guard(files, count, ids);
+      });
       if (result.drift.length) throw diagnostic('startup_drift');
       return result;
     });

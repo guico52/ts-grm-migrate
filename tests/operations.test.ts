@@ -711,3 +711,45 @@ it('reviews only pending SQL even with no model delta and validates applied chec
   await writeFile(file, 'select 2;');
   expect(await cli('preflight')).toMatchObject({ ok: false, reason: 'history_error' });
 });
+
+it('refuses a foreign or drifted startup database before recording or applying SQL', async () => {
+  const { migrateOnStart } = await import('../src/index');
+  await cli('generate', '-n', 'base');
+  db.exec('create table foreign_table(n integer)');
+  const names = () =>
+    db.prepare("select name from sqlite_master where type='table' order by name").all();
+  await expect(migrateOnStart({ config })).rejects.toMatchObject({ key: 'plan_drift' });
+  expect(names()).toEqual([{ name: 'foreign_table' }]);
+  db.exec('drop table foreign_table');
+  const verifyTarget = vi.fn(async () => false);
+  await expect(migrateOnStart({ config, verifyTarget })).rejects.toMatchObject({
+    key: 'startup_target',
+  });
+  expect(names()).toEqual([]);
+  await migrateOnStart({
+    config,
+    verifyTarget: async (db) => (await db.query('select 1 as valid')).rows[0]?.valid === 1,
+  });
+  await expect(migrateOnStart({ config, verifyTarget })).rejects.toMatchObject({
+    key: 'startup_target',
+  });
+  db.exec('create table unexpected(n int)');
+  await writeFile(path.join(dir, 'z.sql'), 'drop table unexpected;');
+  await expect(migrateOnStart({ config })).rejects.toMatchObject({ key: 'plan_drift' });
+  expect(names()).toContainEqual({ name: 'unexpected' });
+});
+
+it('does not provision a missing pinned SQLite database or initialize empty history on no-op startup', async () => {
+  const { migrateOnStart } = await import('../src/index');
+  const file = path.join(root, 'missing.sqlite');
+  const settings = JSON.parse((await readFile(config, 'utf8')).slice('export default '.length));
+  await expect(
+    migrateOnStart({ config: { ...settings, database: { file } }, verifyTarget: async () => true }),
+  ).rejects.toThrow();
+  await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
+  db.exec('create table foreign_table(n integer)');
+  await expect(migrateOnStart({ config })).rejects.toMatchObject({ key: 'startup_drift' });
+  expect(db.prepare("select name from sqlite_master where type='table'").all()).toEqual([
+    { name: 'foreign_table' },
+  ]);
+});

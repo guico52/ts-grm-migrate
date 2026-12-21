@@ -297,7 +297,7 @@ export class Migrator {
           applied.length,
           applied.map((a) => a.id),
         );
-        await this._options.history.ensureTable();
+        if (pending.length) await this._options.history.ensureTable();
       }
       const appliedNow: Array<string> = [];
       for (const file of pending) {

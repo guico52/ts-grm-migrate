@@ -72,6 +72,9 @@ export interface RuntimeOptions {
   readonly frozenTarget?: import('./schema/model.js').Schema;
   /** 只做检查：不初始化 schema，也不写 SQLite 数据库。 */
   readonly readOnly?: boolean;
+  /** Startup must not provision schemas before its locked checks. */
+  readonly existingSchema?: boolean;
+  readonly existingFile?: boolean;
   /**
    * 破坏性变更确认钩子（CLI 传交互式确认）。
    * 不传 = 总是允许：`dev` / `push` 会直接执行破坏性变更，详见 `MigratorOptions.confirm`。
@@ -112,7 +115,14 @@ export async function createRuntime(
     );
   }
 
-  const connection = await createConnection(dialect, config, cwd, options.readOnly ?? false);
+  const connection = await createConnection(
+    dialect,
+    config,
+    cwd,
+    options.readOnly ?? false,
+    options.existingSchema,
+    options.existingFile,
+  );
   try {
     return await assembleRuntime(config, cwd, options, dialect, connection);
   } catch (e) {
@@ -142,9 +152,11 @@ async function createConnection(
   config: MigrateConfig,
   cwd: string,
   readOnly: boolean,
+  existingSchema = false,
+  existingFile = false,
 ): Promise<DialectConnection> {
   if (dialect === 'sqlite') {
-    const database = await openSqlite(config, cwd, readOnly);
+    const database = await openSqlite(config, cwd, readOnly, existingFile);
     const executor = new SqliteSqlExecutor(
       database,
       config.database.file === ':memory:' || !config.database.file
@@ -214,7 +226,7 @@ async function createConnection(
   }
   if (dialect === 'mssql') {
     const schema = config.schema ?? 'dbo';
-    const connection = await openSqlServer(config.database, schema, readOnly);
+    const connection = await openSqlServer(config.database, schema, readOnly || existingSchema);
     return {
       ...connection,
       introspector: new SqlServerIntrospector({
@@ -271,7 +283,7 @@ async function assembleRuntime(
   if (dialect === 'postgres') {
     // 非 public 时确保目标 schema 存在（幂等）：search_path 指向不存在的 schema
     // 会让后续每一条未限定表名的语句都失败
-    if (schema !== 'public' && !options.readOnly) {
+    if (schema !== 'public' && !options.readOnly && !options.existingSchema) {
       await executor.executeStatements([`create schema if not exists ${quoteIdentifier(schema)}`]);
     }
   } else if (dialect !== 'mssql' && dialect !== 'oracle' && schema !== 'public') {
@@ -369,6 +381,7 @@ async function openSqlite(
   config: MigrateConfig,
   cwd: string,
   readOnly: boolean,
+  existingFile = false,
 ): Promise<SqliteDatabaseLike & { close(): void }> {
   let Database: new (
     file: string,
@@ -389,7 +402,9 @@ async function openSqlite(
   const file = config.database.file ?? ':memory:';
   return new Database(
     file === ':memory:' ? file : path.resolve(cwd, file),
-    readOnly && file !== ':memory:' ? { readonly: true, fileMustExist: true } : undefined,
+    (readOnly || existingFile) && file !== ':memory:'
+      ? { readonly: readOnly, fileMustExist: true }
+      : undefined,
   );
 }
 

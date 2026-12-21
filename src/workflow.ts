@@ -667,7 +667,7 @@ export function deploymentGuard(
   config: MigrateConfig,
   cwd: string,
   runtime: Runtime,
-  file: string,
+  file: string | undefined,
   approval: unknown,
   verified?: (hash: string, accepted: boolean) => Promise<void>,
 ) {
@@ -683,13 +683,15 @@ export function deploymentGuard(
     );
     const history = await store.loadHistory();
     assertFiles(files, history.files);
-    const model = managed(await runtime.targetSchema(), config);
-    const plan = await matchManifest(file, true, () =>
-      manifest(config, files, history.points, applied, model),
-    );
-    await verified?.(plan.digest, approval === plan.digest);
-    if (plan.pending.some((r) => r.requiresReview) && approval !== plan.digest)
-      throw diagnostic('plan_risk', plan.digest);
+    if (file !== undefined) {
+      const model = managed(await runtime.targetSchema(), config);
+      const plan = await matchManifest(file, true, () =>
+        manifest(config, files, history.points, applied, model),
+      );
+      await verified?.(plan.digest, approval === plan.digest);
+      if (plan.pending.some((r) => r.requiresReview) && approval !== plan.digest)
+        throw diagnostic('plan_risk', plan.digest);
+    }
     const expected = stateSnapshot(files, history.points, applied);
     if (!expected) throw diagnostic('flow_workflow_13', applied.join(','));
     const diff = new SchemaDiffer(dialect).diff(
