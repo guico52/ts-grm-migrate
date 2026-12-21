@@ -7,6 +7,8 @@ Usage: tgm <command> [options]
 
 Commands:
   generate --intents FILE      Order explicit SQL changes around generated DDL
+  sandbox --target METHOD [--fixture FILE --assert FILE]
+  reconcile                    Compare local, applied and official states
   central --baseline HASH --source SHA --target METHOD [--intents FILE]
   central-check --baseline HASH   Verify central history and model
   rehearse --through ID --fixture FILE --assert FILE --target METHOD   Test an upgrade with sample data
@@ -164,6 +166,8 @@ const zhCN = {
 
 命令:
   generate --intents FILE      在生成的 DDL 前后按依赖编排显式 SQL
+  sandbox --target METHOD [--fixture FILE --assert FILE]
+  reconcile                    只读核对本地变更、已执行历史和正式快照
   central --baseline HASH --source SHA --target METHOD [--intents FILE]
   central-check --baseline HASH   核对中心历史与模型
   rehearse --through ID --fixture FILE --assert FILE --target METHOD   用样本数据演练升级

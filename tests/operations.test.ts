@@ -1178,3 +1178,31 @@ it('orders immutable data intents across generation and refuses duplicate edits 
   expect((await cli('deploy')).applied).toHaveLength(2);
   expect(db.prepare('select NAME,AGE from AUTHOR').get()).toEqual({ NAME: 'kept', AGE: 42 });
 });
+
+it('rebuilds a disposable development model and reconciles a pulled history without changing local data', async () => {
+  const fixture = path.join(root, 'seed.sql'),
+    check = path.join(root, 'check.sql');
+  await writeFile(fixture, "insert into AUTHOR(ID,NAME) values(1,'test');");
+  await writeFile(check, 'select count(*) as ok from AUTHOR;');
+  const sandbox = () =>
+    cli('sandbox', '--target', 'memory', '--fixture', fixture, '--assert', check);
+  expect(await sandbox()).toMatchObject({ ok: true, isolated: true });
+  expect(await sandbox()).toMatchObject({ ok: true, isolated: true });
+  expect((await cli('history')).history).toEqual([]);
+  expect(await cli('reconcile')).toMatchObject({ ok: false, localChanges: 0, unpublished: 4 });
+  await cli('generate', '-n', 'base');
+  expect(await cli('reconcile')).toMatchObject({
+    ok: false,
+    unpublished: 0,
+    requiresReview: false,
+  });
+  await cli('deploy');
+  expect((await cli('reconcile')).ok).toBe(true);
+  db.exec(
+    "alter table AUTHOR add column LOCAL_ONLY text;insert into AUTHOR(ID,NAME,LOCAL_ONLY) values(1,'local','keep');",
+  );
+  await writeFile(path.join(dir, 'z.sql'), 'select 1;');
+  await cli('verify', '--target', 'memory', '--init-snapshot');
+  expect(await cli('reconcile')).toMatchObject({ ok: false, requiresReview: true, pending: ['z'] });
+  expect(db.prepare('select LOCAL_ONLY from AUTHOR').get()).toEqual({ LOCAL_ONLY: 'keep' });
+});

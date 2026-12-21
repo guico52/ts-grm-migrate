@@ -58,6 +58,8 @@ export async function actual(
 
 export const workflowCommands = [
   'preflight',
+  'sandbox',
+  'reconcile',
   'rehearse',
   'central',
   'central-check',
@@ -101,6 +103,8 @@ export async function workflow(
   };
   const allowed: Record<string, string[]> = {
     preflight: [],
+    sandbox: ['target', 'fixture', 'assert'],
+    reconcile: [],
     central: ['source', 'baseline', 'target', 'accept-risk', 'intents'],
     'central-check': ['baseline', 'intents'],
     rehearse: ['through', 'fixture', 'assert', 'target'],
@@ -130,6 +134,39 @@ export async function workflow(
       throw diagnostic('flow_workflow_3', key, command);
   const lock = await acquireProcessLock(path.resolve(cwd, config.lockPath ?? DEFAULT_LOCK_PATH));
   try {
+    if (command === 'sandbox') {
+      const { assertQuery } = await import('./policy.js');
+      const { readFile } = await import('node:fs/promises');
+      const read = async (name: string) => {
+        const file = flags.get(name);
+        if (file === undefined) return;
+        if (typeof file !== 'string' || !file.trim()) throw diagnostic('rehearsal_invalid');
+        const sql = (await readFile(path.resolve(cwd, file), 'utf8')).trim();
+        if (
+          !sql ||
+          (dialect === 'sqlite' &&
+            sqlTokens(sql, dialect).some((t) => /^(attach|vacuum|load_extension)$/i.test(t)))
+        )
+          throw diagnostic('rehearsal_invalid');
+        return sql;
+      };
+      const fixture = await read('fixture');
+      const assertion = (await read('assert'))?.replace(/;$/, '');
+      if (assertion !== undefined && (!/^select\s/i.test(assertion) || assertion.includes(';')))
+        throw diagnostic('rehearsal_invalid');
+      return await replayTarget(config, cwd, flags.get('target'), async (runtime) => {
+        const model = managed(await runtime.targetSchema(), config);
+        const ddl = runtime.ddl.createStatements(model);
+        if (ddl.length) await runtime.executor.executeStatements(ddl);
+        if (fixture) await runtime.executor.executeStatements([fixture]);
+        await assertQuery(runtime.executor, assertion, 'sandbox');
+        const differences = compare('sandbox → model', await actual(runtime, config), model);
+        const summary = { differences, tables: model.tables.length, isolated: true };
+        log(JSON.stringify(summary));
+        report?.({ summary, reason: 'drift' });
+        return differences ? 1 : 0;
+      });
+    }
     if (command === 'pull') return await pull(config, cwd, flags, log, report);
     if (
       (command === 'plan' && flags.has('out') && !flags.has('pending')) ||
@@ -636,7 +673,7 @@ export async function workflow(
       log(`Generated ${id}.tgm/migration.sql and snapshot.json`);
       return 0;
     }
-    if (command === 'diff') {
+    if (command === 'diff' || command === 'reconcile') {
       const runtime = await createRuntime(config, cwd, { readOnly: true });
       try {
         const status = await runtime.migrator.validate(files);
@@ -645,6 +682,30 @@ export async function workflow(
         const id = heads.join(',');
         const expected = stateSnapshot(files, points, ids);
         if (!expected) throw diagnostic('flow_workflow_13', id);
+        if (command === 'reconcile') {
+          const live = await actual(runtime, config);
+          const model = managed(await runtime.targetSchema(), config);
+          const official = head ? last : empty;
+          if (!official || graphInfo.heads.length > 1) throw diagnostic('central_invalid');
+          const localChanges = compare(
+            'database → applied snapshot',
+            live,
+            managed(expected, config),
+          );
+          const differences = compare('database → official head', live, managed(official, config));
+          const unpublished = compare('official head → model', managed(official, config), model);
+          const pending = status.pending;
+          const summary = {
+            pending,
+            localChanges,
+            differences,
+            unpublished,
+            requiresReview: localChanges > 0 || unpublished > 0,
+          };
+          log(JSON.stringify(summary));
+          report?.({ summary, reason: 'drift' });
+          return summary.requiresReview || pending.length || differences ? 1 : 0;
+        }
         const count = compare(
           'database → snapshot',
           await actual(runtime, config),

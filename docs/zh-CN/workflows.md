@@ -253,3 +253,5 @@ SQL 审查的 `levels` 与 `statements` 逐项对应。SAFE 表示识别出的�
 在锁定依赖的一次性检出目录执行 `tgm central --source "$SOURCE_SHA" --baseline "$TRUSTED_HISTORY" --target memory --json`。使用完整源提交 ID 和先前可信的 `history --json` 基线，只有空历史可用 root。可选的 `--intents FILE` 各次保持一致。两个独立进程在临时目录生成，变更还须通过隔离重放。需审查时去掉 --json 查看 SQL，审核通过才用 --accept-risk 指定本次摘要。成功后新增一个含 source.json 的 .tgm 目录。新基线由外部可信系统保存，不能取自待审核变更。
 
 构建前对批准的历史运行 `tgm central-check --baseline "$TRUSTED_HISTORY" --json`，模型未生成、快照缺失或历史被改写时失败。此命令检查一致性，授权由外部系统控制。运行模型的任务不得持有凭证或仓库写权限，发布任务单独运行。
+
+正式迁移生成前，运行 `tgm sandbox --target memory --fixture seed.sql --assert check.sql` 按当前模型构建一次性 SQLite 库。服务端数据库使用 docker 或 podman。两个 SQL 文件均可选，仅使用可信输入。拉取后在开发库运行 `tgm reconcile --json`，分别处理本地变更和未发布模型差异。若只剩待执行的正式文件，审核后再部署。对账不会重置、修复历史或执行迁移。
