@@ -1,5 +1,5 @@
 import { parse } from '@babel/parser';
-import { diagnostic } from './diagnostics/error.js';
+import { DiagnosticAggregateError, diagnostic } from './diagnostics/error.js';
 
 function fail(): never {
   throw diagnostic('flow_pull_11');
@@ -149,7 +149,15 @@ export async function writeModels(
 ) {
   const files = split ? splitModels(source) : new Map([[path.basename(dest), source]]);
   const dir = split ? dest : path.dirname(dest);
-  const changes = [];
+  const changes: {
+    name: string;
+    file: string;
+    next: string;
+    old: string | undefined;
+    content: string;
+    hash: string;
+  }[] = [];
+  const merged = new Map<string, string>();
   const bases = path.join(dir, '.tgm-bases');
   for (const [name, next] of files) {
     const file = path.join(dir, name);
@@ -167,11 +175,27 @@ export async function writeModels(
       if (checksumOf(base) !== match[1]) fail();
       body = mergeModels(old.slice(match[0].length), base, next);
     }
+    const expected = models(next);
+    const actual = models(body);
+    if (actual.size !== expected.size) fail();
+    for (const [table, item] of actual) {
+      if (expected.get(table)?.name !== item.name || merged.has(item.name)) fail();
+      merged.set(item.name, body.slice(item.start, item.end));
+    }
     const hash = checksumOf(next);
     const content = `// tgm-generated ${hash}\n${body}`;
     if (content !== old) {
       changes.push({ name, file, next, old, content, hash });
       log(`+++ ${name}\n${content}`);
+    }
+  }
+  for (const body of merged.values()) {
+    for (const [, target] of body.matchAll(/\bprop\.(?:m2o|m2m)\(\s*([\w$]+)\s*\)/g))
+      if (!merged.has(target!)) fail();
+    const sources = new Set<string>();
+    for (const [, from] of body.matchAll(/\.renameFrom\(\s*['"]([^'"]+)['"]\s*\)/g)) {
+      if (sources.has(from!)) fail();
+      sources.add(from!);
     }
   }
   if (!write || !changes.length) return changes.map((c) => c.name);
@@ -193,7 +217,31 @@ export async function writeModels(
         })) !== c.old
       )
         fail();
-    for (const c of changes) await rename(path.join(staging, c.name), c.file);
+    const published: typeof changes = [];
+    try {
+      for (const c of changes) {
+        await rename(path.join(staging, c.name), c.file);
+        published.push(c);
+      }
+    } catch (error) {
+      const failures: unknown[] = [];
+      for (const c of published.reverse()) {
+        try {
+          if ((await readFile(c.file, 'utf8')) !== c.content) fail();
+          if (c.old === undefined) await rm(c.file);
+          else {
+            const temp = path.join(staging, c.name);
+            await writeFile(temp, c.old, { flag: 'wx' });
+            await rename(temp, c.file);
+          }
+        } catch (e) {
+          failures.push(e);
+        }
+      }
+      if (failures.length)
+        throw new DiagnosticAggregateError([error, ...failures], 'flow_pull_11', []);
+      throw error;
+    }
   } finally {
     await rm(staging, { recursive: true, force: true });
   }

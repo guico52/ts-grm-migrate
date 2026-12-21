@@ -1313,3 +1313,10 @@ it('pins backups, scripts and row assertions before recovery', async () => {
   expect((await apply()).ok).toBe(false);
   expect(db.prepare('select * from recovered').all()).toEqual([{ n: 1 }]);
 });
+it('refuses unresolved generated references before publishing any file', async () => {
+  const { writeModels } = await import('../src/model-merge');
+  const generated =
+    "export const A=model('A','id',class {id=prop.i32();owner=prop.m2o(Missing)},m=>m.table('A'));";
+  await expect(writeModels(root, generated, true, true, () => {})).rejects.toThrow();
+  await expect(readFile(path.join(root, 'A.mts'))).rejects.toMatchObject({ code: 'ENOENT' });
+});
