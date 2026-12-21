@@ -1,8 +1,10 @@
 import { execFile } from 'node:child_process';
 import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { findPackageJSON } from 'node:module';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { inventory, signature } from './artifacts.js';
 import type { DatabaseConfig, MigrateConfig } from './config.js';
 import { diagnostic } from './diagnostics/error.js';
 import { manifest, matchManifest } from './manifest.js';
@@ -14,7 +16,7 @@ import { deploymentGuard } from './workflow.js';
 const launcher = `import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
-const load=name=>readFile(new URL(name,import.meta.url));
+const load=name=>readFile(new URL(name.split('/').map(encodeURIComponent).join('/'),import.meta.url));
 const manifest=await load('checksums.json');
 if(hash(manifest)!==process.env.TGM_BUNDLE_SHA)throw Error('Bundle digest mismatch');
 for(const [name,digest] of Object.entries(JSON.parse(manifest))){
@@ -32,6 +34,7 @@ export async function buildBundle(
   files: MigrationFile[],
   points: Map<string, Schema>,
   model: Schema,
+  options: { offline: boolean; key?: string } = { offline: false },
 ) {
   const dialect = config.dialect ?? 'postgres';
   const plan = await matchManifest(input, true, (n) => manifest(config, files, points, n, model));
@@ -91,14 +94,38 @@ export async function buildBundle(
   await matchManifest(path.join(output, 'review.json'), true, (n) =>
     manifest(config, packed.files, packed.points, n, model),
   );
-  const checks: Record<string, string> = {};
-  for (const name of (await readdir(output, { recursive: true, withFileTypes: true }))
-    .filter((f) => f.isFile())
-    .map((f) => path.relative(output, path.join(f.parentPath, f.name)).split(path.sep).join('/'))
-    .sort()) {
-    checks[name] = checksumOf(await readFile(path.join(output, name), 'utf8'));
+  const lock = JSON.parse(await readFile(path.join(output, 'package-lock.json'), 'utf8'));
+  await save('sbom.json', {
+    format: 'tgm-inventory-v1',
+    platform: process.platform,
+    arch: process.arch,
+    node: process.version,
+    packages: Object.entries(lock.packages)
+      .filter(([name]) => name)
+      .map(([name, p]) => ({
+        name,
+        version: (p as { version: string }).version,
+        integrity: (p as { integrity: string }).integrity,
+      })),
+  });
+  if (options.offline) {
+    await promisify(execFile)('npm', ['ci', '--no-audit', '--no-fund', '--no-bin-links'], {
+      cwd: output,
+    });
+    await copyFile(process.execPath, path.join(output, path.basename(process.execPath)));
+    await writeFile(
+      path.join(output, 'Dockerfile'),
+      'FROM node:24-bookworm-slim\nWORKDIR /app\nCOPY . .\nENTRYPOINT ["./node","deploy.mjs"]\n',
+    );
   }
+  const checks = await inventory(output);
   await save('checksums.json', checks);
+  if (options.key)
+    await writeFile(
+      path.join(output, 'signature.ed25519'),
+      await signature(options.key, JSON.stringify(checks)),
+      { flag: 'wx' },
+    );
   return { digest: plan.digest, bundleDigest: checksumOf(JSON.stringify(checks)) };
 }
 
@@ -112,6 +139,7 @@ export async function deployBundle(dir: string, database: DatabaseConfig, approv
     dialect,
     schema,
     migrationsDir: 'migrations',
+    lockPath: path.join(tmpdir(), `tgm-bundle-${checksumOf(path.resolve(dir))}`),
     excludeTables: excludeTables?.map((x: string | [string, string]) =>
       typeof x === 'string' ? x : new RegExp(...x),
     ),

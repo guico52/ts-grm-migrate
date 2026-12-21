@@ -1,3 +1,4 @@
+import path from 'node:path';
 /**
  * CLI 入口 —— 装好依赖后，在项目根敲命令即可。
  *
@@ -29,6 +30,7 @@ import { deploymentGuard, workflow, workflowCommands } from './workflow.js';
 export type { ParsedArgs, RunOptions } from './cli/types.js';
 
 const commands = [
+  'attest',
   'catalog',
   'doctor',
   'init',
@@ -229,6 +231,23 @@ async function execute(
   ) {
     errorLog(m.badArguments);
     return 1;
+  }
+  if (command === 'attest') {
+    const dir = flags.get('dir'),
+      key = flags.get('public-key');
+    if (
+      typeof dir !== 'string' ||
+      !dir.trim() ||
+      typeof key !== 'string' ||
+      !key.trim() ||
+      [...flags.keys()].some((k) => !['lang', 'json', 'dir', 'public-key'].includes(k))
+    )
+      throw diagnostic('bundle_invalid');
+    const { attest } = await import('./artifacts.js');
+    const summary = await attest(path.resolve(cwd, dir), path.resolve(cwd, key));
+    report?.({ summary });
+    log(JSON.stringify(summary));
+    return 0;
   }
   if (command === 'init') {
     if ([...flags.keys()].some((k) => !['lang', 'json', 'dialect'].includes(k))) return 1;

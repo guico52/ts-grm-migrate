@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { idempotent } from '../src/artifacts';
 import { bindConstraintNames } from '../src/checkpoints';
 import { type DataJob, progressSQL, requireData, runBatches } from '../src/data';
 import { MysqlDdlGenerator, SchemaDiffer } from '../src/ddl-entry';
@@ -10,6 +11,7 @@ import { filePolicy } from '../src/policy';
 import { renameSchema } from '../src/rename';
 import { replayTarget } from '../src/replay';
 import { applyMetadata } from '../src/schema/metadata';
+import { checksumOf } from '../src/store';
 
 it('rejects unsupported, malformed and duplicate migration policies', () => {
   expect(
@@ -188,6 +190,23 @@ for (const dialect of ['postgres', 'mysql', 'mssql', 'oracle'] as const) {
             await sql('drop table native_probe');
           }
           if (dialect === 'postgres') {
+            const statements = [
+              'create table audit(n text)',
+              "insert into audit values('one')",
+            ].map((sql, i) => ({
+              id: String(i),
+              sortKey: String(i),
+              sql,
+              checksum: checksumOf(sql),
+            }));
+            await sql(idempotent(statements.slice(0, 1)));
+            await sql(idempotent(statements));
+            await sql(idempotent(statements));
+            expect((await sql('select * from audit')).rows).toHaveLength(1);
+            await sql("update _migrations set checksum='bad'");
+            await expect(sql(idempotent(statements))).rejects.toThrow();
+            await sql('rollback');
+            await sql('drop table audit,_migrations');
             for (const q of [
               ...enumChanges('colour', [], ['red']),
               ...enumChanges('colour', ['red'], ['red', 'blue']),

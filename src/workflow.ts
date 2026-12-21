@@ -96,7 +96,7 @@ export async function workflow(
     ci: ['target', 'accept-risk'],
     transition: ['other', 'preview'],
     squash: ['through', 'out', 'preview', 'mode', 'target'],
-    bundle: ['plan', 'out'],
+    bundle: ['plan', 'out', 'offline', 'sign-key', 'format', 'accept-risk'],
     conflicts: ['other'],
     rebase: ['other', 'unpublished', 'target'],
     pull: ['strategy', 'split', 'tables', 'schema', 'out', 'write', 'merge'],
@@ -161,6 +161,31 @@ export async function workflow(
     if (command === 'bundle') {
       const out = flags.get('out');
       if (typeof out !== 'string' || !out.trim()) throw diagnostic('bundle_invalid');
+      const key = flags.get('sign-key');
+      if (key !== undefined && (typeof key !== 'string' || !key.trim()))
+        throw diagnostic('bundle_invalid');
+      if (flags.has('format')) {
+        if (
+          flags.get('format') !== 'sql' ||
+          dialect !== 'postgres' ||
+          key ||
+          flags.has('offline') ||
+          !out.endsWith('.sql')
+        )
+          throw diagnostic('bundle_invalid');
+        const { idempotent } = await import('./artifacts.js');
+        const model = managed(await offlineTools(config, cwd).targetSchema(), config);
+        const plan = await matchManifest(manifestPath(cwd, flags.get('plan')), true, (n) =>
+          manifest(config, files, points, n, model),
+        );
+        if (flags.get('accept-risk') !== plan.digest) throw diagnostic('plan_changed');
+        const sql = idempotent(files, config.schema);
+        await writeFile(path.resolve(cwd, out), sql, { flag: 'wx' });
+        const summary = { checksum: checksumOf(sql), digest: plan.digest };
+        report?.({ summary });
+        log(JSON.stringify(summary));
+        return 0;
+      }
       const { buildBundle } = await import('./bundle.js');
       const summary = await buildBundle(
         config,
@@ -169,6 +194,7 @@ export async function workflow(
         files,
         points,
         managed(await offlineTools(config, cwd).targetSchema(), config),
+        { offline: flags.has('offline'), key: key ? path.resolve(cwd, key) : undefined },
       );
       log(JSON.stringify(summary));
       report?.({ summary });

@@ -15,7 +15,8 @@ Commands:
   rollback [--steps N | --to ID]  Review --preview then execute --digest SHA256
   data [--keys] [--delay-ms N] --id ID --script file.mts --lockfile path [--batches N] [--inputs DIR] [--preview | --digest SHA256]  Resume data migration
   conflicts --other DIR        Inspect branch overlap. rebase --other DIR --unpublished --target METHOD
-  bundle --plan FILE --out DIR  Package verified SQL and runtime
+  attest --dir DIR --public-key PEM   Verify a signed artifact
+  bundle --plan FILE --out DIR [--offline --sign-key PEM]  Package verified SQL and runtime
   transition --other DIR [--preview]  Finish a verified legacy prefix
   squash [--mode schema --target METHOD] [--through ID]  Compact SQL history (--preview or --out DIR)
   init --dialect NAME          Scaffold config, model and CI checks
@@ -163,7 +164,8 @@ const zhCN = {
   rollback [--steps N | --to ID]  先 --preview 再以 --digest SHA256 执行
   data [--keys] [--delay-ms N] --id ID --script file.mts --lockfile path [--batches N] [--inputs DIR] [--preview | --digest SHA256]  继续数据迁移
   conflicts --other DIR        分支冲突检查。rebase --other DIR --unpublished --target METHOD
-  bundle --plan FILE --out DIR  打包已验证 SQL 和运行时
+  attest --dir DIR --public-key PEM   在可信主机验证签名和文件清单
+  bundle --plan FILE --out DIR [--offline --sign-key PEM]  打包已验证 SQL 和运行时
   transition --other DIR [--preview]  完成已校验的旧迁移前缀
   squash [--mode schema --target METHOD] [--through ID]  压缩历史（--preview 或 --out DIR）
   init --dialect NAME          生成配置、模型和 CI 示例

@@ -167,3 +167,9 @@ CREATE TABLE tgm_progress (
 `pull --merge --strategy ast --split --out ./entities --write` 按模型拆分 .mts，通过物理表名和生成属性匹配。更新字段初始化表达式，保留独立注释、业务方法和本地修改。重叠编辑、实体重命名和不支持的映射需手工合并。先去掉 --write 预览。写入前检查全部文件，逐文件替换，不能保证断电时跨文件原子性。移除表不会删除旧文件。
 
 新项目用 `create -n progress --progress-table --keys`，旧进度表手动增加可空 position_key varchar(1000)。运行 data --keys --delay-ms 200。脚本接收 null 或上一批键数组，返回按 JS 字典顺序严格递增的字符串或安全整数元组（UUID 也放入数组），完成返回 null。进度与每批一起提交。使用与键序一致的数据库排序、稳定主键、双写和最终补漏检查。--batches 限制执行批数，再次运行相同任务继续。不要将敏感数据作为游标。
+
+### 离线与签名交付
+
+在与目标 OS、架构、libc 匹配的可信构建机上使用 `bundle --plan review.json.verified.json --out artifact --offline --sign-key /secure/private.pem`。构建需 npm 和网络，制品包含 Node、依赖、Dockerfile、简版 sbom.json 及 Ed25519 分离签名。Linux 可预载 node:24-bookworm-slim 后离线构建。使用外部可信安装的 `tgm attest --dir artifact --public-key /trusted/public.pem --json`，从独立可信渠道取得公钥。验签成功后将返回的 bundleDigest 设置为 TGM_BUNDLE_SHA，按原部署约定配置环境，在只读制品目录运行 ./node deploy.mjs。临时目录需可写。私钥不要放入制品，签名不替代人工风险审批。普通包在 npm ci 前验签。
+
+仅 PostgreSQL 可用 `bundle --format sql --plan review.json.verified.json --accept-risk DIGEST --out migrate.sql`。完整审核全部历史后使用，限定单事务可执行的可信线性 SQL，不支持策略头、压缩历史及事务外索引。脚本锁定目标、拒绝历史缺口与摘要变化，不执行模型对账，另跑 diff。
