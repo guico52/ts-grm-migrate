@@ -56,14 +56,6 @@ export function dependencyGraph(files: readonly MigrationFile[]) {
   }
   return { files: ordered, heads: [...heads], parents, explicit };
 }
-export function assertLinearPrefix(
-  files: readonly MigrationFile[],
-  applied: readonly { id: string }[],
-) {
-  const ids = new Set(applied.map((a) => a.id));
-  if (files.slice(0, ids.size).some((f) => !ids.has(f.id))) throw diagnostic('dag_prefix');
-}
-
 export function ancestry(parents: ReadonlyMap<string, string[]>, tips: readonly string[]) {
   const result = new Set<string>(),
     stack = [...tips];

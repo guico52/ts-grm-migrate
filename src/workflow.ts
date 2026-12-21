@@ -5,7 +5,7 @@ import { bindConstraintNames, checkpoint, publishCheckpoint } from './checkpoint
 import type { Report } from './cli/json.js';
 import type { MigrateConfig } from './config.js';
 import { progressSQL } from './data.js';
-import { dependencyGraph } from './dependencies.js';
+import { dependencyGraph, historyState } from './dependencies.js';
 import { diagnostic } from './diagnostics/error.js';
 import { SchemaDiffer } from './differ.js';
 import { draftBase, loadDraft, saveDraft, withDraftFiles } from './drafts.js';
@@ -368,16 +368,16 @@ export async function workflow(
     }
     if (command === 'lint' || (command === 'plan' && flags.has('pending'))) {
       if (flags.has('offline')) throw diagnostic('flow_workflow_3', 'offline', command);
-      let start = 0;
+      let start: string[] = [];
       if (command === 'plan') {
         const runtime = await createRuntime(config, cwd, { readOnly: true });
         try {
-          start = (await runtime.migrator.validate(files)).applied.length;
+          start = (await runtime.migrator.validate(files)).applied.map((a) => a.id);
         } finally {
           await runtime.close();
         }
       }
-      const selected = files.slice(start);
+      const selected = historyState(files, start).pending;
       const reviews = selected.map((file) => reviewFile(file, dialect));
       if (flags.has('sarif')) {
         const { sarif } = await import('./reports.js');
@@ -525,16 +525,21 @@ export async function workflow(
       const runtime = await createRuntime(config, cwd, { readOnly: true });
       try {
         const status = await runtime.migrator.validate(files);
-        const id = files[status.applied.length - 1]?.id;
-        const expected = id ? points.get(id) : empty;
+        const ids = status.applied.map((a) => a.id);
+        const { heads } = historyState(files, ids);
+        const id = heads.join(',');
+        const expected = stateSnapshot(files, points, ids);
         if (!expected) throw diagnostic('flow_workflow_13', id);
         const count = compare(
           'database → snapshot',
           await actual(runtime, config),
           managed(expected, config),
         );
-        report?.({ summary: { appliedHead: id ?? null, differences: count }, reason: 'drift' });
-        log(`${id ?? 'root'}: ${count} differences`);
+        report?.({
+          summary: { appliedHead: id || null, appliedHeads: heads, differences: count },
+          reason: 'drift',
+        });
+        log(`${id || 'root'}: ${count} differences`);
         return count ? 1 : 0;
       } finally {
         await runtime.close();
@@ -634,7 +639,11 @@ export function deploymentGuard(
   approval: unknown,
   verified?: (hash: string, accepted: boolean) => Promise<void>,
 ) {
-  return async (files: readonly import('./store.js').MigrationFile[], applied: number) => {
+  return async (
+    files: readonly import('./store.js').MigrationFile[],
+    _count: number,
+    applied: readonly string[],
+  ) => {
     const dialect = config.dialect ?? 'postgres';
     const store = new FileMigrationStore(
       path.resolve(cwd, config.migrationsDir ?? DEFAULT_MIGRATIONS_DIR),
@@ -649,8 +658,8 @@ export function deploymentGuard(
     await verified?.(plan.digest, approval === plan.digest);
     if (plan.pending.some((r) => r.requiresReview) && approval !== plan.digest)
       throw diagnostic('plan_risk', plan.digest);
-    const expected = applied ? history.points.get(files[applied - 1]!.id) : { tables: [] };
-    if (!expected) throw diagnostic('flow_workflow_13', files[applied - 1]!.id);
+    const expected = stateSnapshot(files, history.points, applied);
+    if (!expected) throw diagnostic('flow_workflow_13', applied.join(','));
     const diff = new SchemaDiffer(dialect).diff(
       await actual(runtime, config),
       managed(expected, config),

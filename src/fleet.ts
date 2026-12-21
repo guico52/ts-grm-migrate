@@ -1,7 +1,9 @@
 import path from 'node:path';
 import type { MigrateConfig } from './config.js';
+import { historyState } from './dependencies.js';
 import { diagnostic } from './diagnostics/error.js';
 import { SchemaDiffer } from './differ.js';
+import { stateSnapshot } from './graph-snapshot.js';
 import { manifestPath } from './manifest.js';
 import { createRuntime, DEFAULT_LOCK_PATH, DEFAULT_MIGRATIONS_DIR } from './runtime.js';
 import { FileMigrationStore } from './store.js';
@@ -13,6 +15,7 @@ interface Result {
   name: string;
   status: 'ok' | 'error' | 'drift' | 'unverified' | 'skipped';
   head?: string | null;
+  heads?: string[];
   pending?: number;
   differences?: number;
   durationMs?: number;
@@ -87,10 +90,11 @@ export async function fleet(
             (res) => res.drift.length > 0,
           );
         const status = await runtime.migrator.validate(files);
-        const head = files[status.applied.length - 1]?.id ?? null;
-        result.head = head;
+        const ids = status.applied.map((a) => a.id);
+        result.heads = historyState(files, ids).heads;
+        result.head = result.heads.length === 1 ? result.heads[0]! : null;
         result.pending = status.pending.length;
-        const expected = head ? points.get(head) : { tables: [] };
+        const expected = stateSnapshot(files, points, ids);
         if (!expected) {
           result.status = 'unverified';
           return;

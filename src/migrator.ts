@@ -2,7 +2,7 @@ import { validateAllowDropTables } from './config.js';
 import { type DataJob, replayRequirements, requireData, runBatches } from './data.js';
 import { SqliteDdlGenerator } from './ddl/sqlite.js';
 import type { DdlGenerator } from './ddl.js';
-import { assertLinearPrefix, dependencyGraph, historyState } from './dependencies.js';
+import { dependencyGraph, historyState } from './dependencies.js';
 import { asError, DiagnosticAggregateError, diagnostic, formatError } from './diagnostics/error.js';
 import type { Diff } from './diff/types.js';
 import { SchemaDiffer } from './differ.js';
@@ -230,12 +230,16 @@ export class Migrator {
   async rollback(options: RollbackOptions) {
     return this._withLocks(false, async () => {
       const { files, applied } = await this._validatedHistory();
-      assertLinearPrefix(files, applied);
+
       const plan = await rollbackPlan(
         this._options.migrationsDir,
         this._options.ddl.dialect,
-        files.slice(0, applied.length),
+        historyState(
+          files,
+          applied.map((a) => a.id),
+        ).applied,
         options,
+        dependencyGraph(files).parents,
       );
       if (!options.preview) for (const script of plan.scripts) await this._applyOne(script, true);
       return plan;
@@ -244,12 +248,16 @@ export class Migrator {
 
   /** 应用所有未应用的迁移（deploy 路径，无交互） */
   async deploy(
-    preflight?: (files: readonly MigrationFile[], applied: number) => Promise<void>,
+    preflight?: (
+      files: readonly MigrationFile[],
+      applied: number,
+      ids: readonly string[],
+    ) => Promise<void>,
   ): Promise<DeployResult> {
     return await this._withLocks(!preflight, async () => {
       const { files, pending, applied } = await this._validatedHistory();
       if (dependencyGraph(files).heads.length > 1) throw diagnostic('dag_invalid');
-      if (preflight) assertLinearPrefix(files, applied);
+
       checkPhases(files.map((f) => filePolicy(f.sql, this._options.ddl.dialect)));
       const jobs = new Map<string, string>();
       for (const file of files) {
@@ -284,7 +292,11 @@ export class Migrator {
         }
       }
       if (preflight) {
-        await preflight(files, files.length - pending.length);
+        await preflight(
+          files,
+          applied.length,
+          applied.map((a) => a.id),
+        );
         await this._options.history.ensureTable();
       }
       const appliedNow: Array<string> = [];
@@ -365,7 +377,6 @@ export class Migrator {
     const { files, applied, pending } = await this._validatedHistory();
     if (expected) {
       assertFiles(expected, files);
-      assertLinearPrefix(files, applied);
     }
     return this._status(applied, pending);
   }

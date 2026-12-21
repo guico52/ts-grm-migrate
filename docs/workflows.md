@@ -172,7 +172,7 @@ PostgreSQL supports `bundle --format sql --plan review.json.verified.json --acce
 
 ### Dependency branches
 
-Before deploying a SQL branch, put `-- tgm-parents-v1 ["001"]` on its first line. An empty array starts a root. Inspect heads, review compatibility and create a join with `join -n merge`. Deployment rejects multiple heads and invalid graphs and applies missing nodes in topological order. Only declared SQL branches can join. Do not edit published checksums or linear snapshots. Operations requiring a linear applied prefix reject divergent deployments. Verify the merged snapshot afterwards.
+Before deploying a SQL branch, put `-- tgm-parents-v1 ["001"]` on its first line. An empty array starts a root. Inspect heads, review compatibility and create a join with `join -n merge`. Deployment rejects multiple heads and invalid graphs and applies missing nodes in topological order. Only declared SQL branches can join. Do not edit published checksums or linear snapshots. Plans, fleet and diff use the applied node set. Rollback --to keeps only the named node and its ancestors. With complete branch snapshots, join merges independent edits from a common base and rejects conflicting changes. Missing snapshots block strict comparison. Squash and standalone SQL still require linear history. Verify the merged snapshot afterwards.
 
 ### Fleets and policies
 

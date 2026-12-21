@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { ancestry, dependencyGraph } from './dependencies.js';
 import { diagnostic } from './diagnostics/error.js';
 import type { DialectName } from './dialect.js';
 import { filePolicy } from './policy.js';
@@ -17,14 +18,18 @@ export async function rollbackPlan(
   dialect: DialectName,
   applied: readonly MigrationFile[],
   options: RollbackOptions,
+  parents = dependencyGraph(applied).parents,
 ) {
   const { steps, to } = options;
+  const keep = to && to !== 'root' && parents.has(to) ? ancestry(parents, [to]) : undefined;
   const boundary =
     to === undefined
       ? applied.length - (steps ?? 1)
       : to === 'root'
         ? 0
-        : applied.findIndex((f) => f.id === to) + 1;
+        : applied.some((f) => f.id === to)
+          ? keep!.size
+          : 0;
   if (
     (steps !== undefined && (to !== undefined || !Number.isSafeInteger(steps) || steps < 1)) ||
     (to !== undefined && to !== 'root' && !boundary) ||
@@ -33,7 +38,10 @@ export async function rollbackPlan(
   )
     throw diagnostic('rollback_range');
   const scripts = [];
-  for (const file of applied.slice(boundary).reverse()) {
+  for (const file of (keep
+    ? applied.filter((f) => !keep.has(f.id))
+    : applied.slice(boundary)
+  ).reverse()) {
     if (/^-- tgm-squash-v[12] /.test(file.sql)) throw diagnostic('squash_invalid');
     const sql = await readFile(path.join(dir, 'rollback', `${file.id}.sql`), 'utf8').catch(() => {
       throw diagnostic('rollback_missing', file.id);

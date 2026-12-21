@@ -79,3 +79,24 @@ it('rejects conflicting branch edits before publishing', () => {
     ),
   ).toThrow(/Conflicting/);
 });
+
+import { mkdir, writeFile } from 'node:fs/promises';
+import { manifest } from '../src/manifest';
+import { rollbackPlan } from '../src/rollback';
+
+it('pins different equal-length branches and retains only ancestors of rollback targets', async () => {
+  const config = { models: [], database: {}, dialect: 'sqlite' as const };
+  const plan = (ids: string[]) => manifest(config, files, new Map(), ids, { tables: [] });
+  expect(plan(['2', '0']).digest).not.toEqual(plan(['1', '0']).digest);
+  expect(plan(['2', '0']).pending.map((f) => f.id)).toEqual(['1', '3']);
+  const dir = await mkdtemp(path.join(tmpdir(), 'tgm-undo-'));
+  try {
+    await mkdir(path.join(dir, 'rollback'));
+    for (const id of ['1', '3'])
+      await writeFile(path.join(dir, 'rollback', `${id}.sql`), 'select 1;');
+    const undo = await rollbackPlan(dir, 'sqlite', files, { preview: true, to: '2' });
+    expect(undo.scripts.map((f) => f.id)).toEqual(['3', '1']);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

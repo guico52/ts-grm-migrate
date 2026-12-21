@@ -1,6 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { MigrateConfig } from './config.js';
+import { historyState } from './dependencies.js';
 import { diagnostic } from './diagnostics/error.js';
 import { reviewFile } from './review.js';
 import type { Schema } from './schema/model.js';
@@ -21,20 +22,29 @@ export function manifest(
   config: MigrateConfig,
   files: readonly MigrationFile[],
   points: Map<string, Schema>,
-  applied: number,
+  applied: number | readonly string[],
   model: Schema,
 ) {
-  if (!Number.isSafeInteger(applied) || applied < 0 || applied > files.length)
+  if (typeof applied !== 'number' && !Array.isArray(applied)) throw diagnostic('plan_changed');
+  if (
+    typeof applied === 'number' &&
+    (!Number.isSafeInteger(applied) || applied < 0 || applied > files.length)
+  )
     throw diagnostic('plan_changed');
+  const state = historyState(
+    files,
+    typeof applied === 'number' ? files.slice(0, applied).map((f) => f.id) : applied,
+  );
+  const linear = state.applied.every((f, i) => files[i]?.id === f.id);
   const dialect = config.dialect ?? 'postgres';
   const scope = [
     config.schema ?? (dialect === 'oracle' ? config.database.user?.toUpperCase() : null),
     (config.excludeTables ?? []).map((p) => (typeof p === 'string' ? p : [p.source, p.flags])),
   ];
   const body = {
-    version: 1,
+    version: linear ? 1 : 2,
     dialect,
-    applied,
+    applied: linear ? state.applied.length : state.applied.map((f) => f.id),
     scope: checksumOf(JSON.stringify(scope)),
     model: checksumOf(JSON.stringify(model)),
     history: files.map((f) => [
@@ -42,7 +52,7 @@ export function manifest(
       f.checksum,
       points.has(f.id) ? checksumOf(JSON.stringify(points.get(f.id))) : null,
     ]),
-    pending: files.slice(applied).map((f) => reviewFile(f, dialect)),
+    pending: state.pending.map((f) => reviewFile(f, dialect)),
   };
   return { ...body, digest: checksumOf(JSON.stringify(body)) };
 }
@@ -60,7 +70,7 @@ export async function writeManifest(file: string, plan: Manifest, verified: bool
 export async function matchManifest(
   file: string,
   verified: boolean,
-  build: (applied: number) => Manifest,
+  build: (applied: number | readonly string[]) => Manifest,
 ) {
   const raw = await readFile(file, 'utf8');
   let data: { plan: Manifest };

@@ -626,3 +626,40 @@ it('keeps a join and subsequent migrations after alphabetically named branches',
   const history = await cli('heads');
   expect(history.parents[history.heads[0]]).toEqual([join.migrationId]);
 });
+
+it('deploys only the missing sibling with a verified non-prefix plan and rolls back to a branch', async () => {
+  const { FileMigrationStore, checksumOf } = await import('../src/store');
+  const { checkpoint, publishCheckpoint } = await import('../src/checkpoints');
+  await cli('generate', '-n', 'base');
+  const store = new FileMigrationStore(dir, 'sqlite');
+  const { files, points } = await store.loadHistory();
+  const base = files[0]!;
+  async function sibling(id: string) {
+    const sql = `-- tgm-parents-v1 ${JSON.stringify([base.id])}\nselect 1;`;
+    const file = { id, sortKey: id, sql, checksum: checksumOf(sql) };
+    await publishCheckpoint(dir, checkpoint([...files, file], 'sqlite', points.get(base.id)!), sql);
+  }
+  await sibling('right');
+  expect((await cli('deploy')).applied).toEqual([base.id, 'right']);
+  await sibling('left');
+  const join = await cli('join');
+  expect(join.ok).toBe(true);
+  expect(await cli('diff')).toMatchObject({ ok: true, appliedHead: 'right' });
+  const plan = path.join(root, 'branch.json');
+  const { digest, reviews } = await cli('plan', '--pending', '--out', plan);
+  expect(reviews.map((v: { id: string }) => v.id)).toEqual(['left', join.migrationId]);
+  expect((await cli('verify', '--target', 'memory', '--plan', plan)).ok).toBe(true);
+  const deploy = () =>
+    cli('deploy', '--require-plan', `${plan}.verified.json`, '--accept-risk', digest);
+  expect((await deploy()).applied).toEqual(['left', join.migrationId]);
+  expect((await deploy()).diagnostic).toBe('plan_changed');
+  await mkdir(path.join(dir, 'rollback'));
+  for (const id of ['left', join.migrationId])
+    await writeFile(path.join(dir, 'rollback', `${id}.sql`), 'select 1;');
+  const undo = await cli('rollback', '--to', 'right', '--preview');
+  expect((await cli('rollback', '--to', 'right', '--digest', undo.digest)).rolledBack).toEqual([
+    join.migrationId,
+    'left',
+  ]);
+  expect((await cli('diff')).appliedHead).toBe('right');
+});
