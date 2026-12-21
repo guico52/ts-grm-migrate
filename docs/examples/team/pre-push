@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+[ -n "${TGM_BASELINE:-}" ] || { echo 'Set TGM_BASELINE to enable the optional local check' >&2; exit 0; }
+exec ./node_modules/.bin/tgm central-check --baseline "$TGM_BASELINE" --json

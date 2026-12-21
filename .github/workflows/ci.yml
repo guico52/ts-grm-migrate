@@ -51,6 +51,8 @@ jobs:
         run: corepack yarn install --immutable
       - name: Lint, typecheck, build and test
         run: corepack yarn check
+      - name: Smoke test centralized collaboration
+        run: bash scripts/test-team.sh
       - name: Verify isolated DDL package, browser bundle and Bun runtime
         run: corepack yarn test:ddl-package
 

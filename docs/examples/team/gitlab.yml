@@ -1,0 +1,11 @@
+migration-review:
+  image: node:24
+  script:
+    - npm ci
+    - sh check.sh > migration-review.json
+  after_script:
+    - cat migration-review.json
+  artifacts:
+    when: always
+    paths:
+      - migration-review.json
