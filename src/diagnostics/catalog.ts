@@ -414,6 +414,14 @@ export const diagnostics = {
     en: 'Unsupported database structure: {0}; {1}. Refusing to change it.',
     'zh-CN': '不支持的数据库结构：{0}；{1}。拒绝修改。',
   },
+  rename_invalid: {
+    en: 'Invalid or duplicate renameFrom declaration.',
+    'zh-CN': 'renameFrom 声明无效或重复。',
+  },
+  rename_conflict: {
+    en: 'Conflicting renameFrom implementation.',
+    'zh-CN': '发现冲突的 renameFrom 实现。',
+  },
   rolling_incompatible: {
     en: 'Untrusted or incompatible rolling upgrade. Check the pinned snapshot and old instances.',
     'zh-CN': '滚动升级不兼容或缺失可信声明，请检查快照与旧实例。',

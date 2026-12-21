@@ -11,6 +11,11 @@
       "types": "./dist/index.d.mts",
       "import": "./dist/index.mjs"
     },
+    "./patches": {
+      "types": "./dist/vendor/rename-patches.d.mts",
+      "import": "./dist/vendor/rename-patches.mjs",
+      "require": "./dist/vendor/rename-patches.mjs"
+    },
     "./ddl": {
       "types": "./dist/ddl-entry.d.mts",
       "import": "./dist/ddl-entry.mjs"
