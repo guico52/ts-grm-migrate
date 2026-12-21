@@ -45,6 +45,7 @@
     "test:package": "node scripts/test-package.ts",
     "test:upgrade": "node scripts/test-upgrade.ts",
     "test:scale": "node scripts/test-scale.ts",
+    "test:native": "node scripts/test-native.ts",
     "test:faults": "node scripts/test-faults.ts",
     "test:bundle": "node scripts/test-bundle.ts",
     "prepack": "npm run build",

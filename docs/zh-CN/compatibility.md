@@ -51,3 +51,7 @@ Node 最低版本为 `24.11.0`。`@ts-grm/sql@0.0.13` 的发布产物包含 `usi
 | 第三方适配器 | 独立 ddl 入口提供版本 1 的 SchemaAdapter、adaptSchema 和 checkAdapter。后者重复适配、校验引用、快照往返与 DDL 一致性。另需在真实目标库验证语义。参见[适配器示例](../examples/adapter.ts)。 |
 
 完整操作步骤见[工作流](workflows.md)。使用 `corepack yarn build && corepack yarn test:bundle` 在无业务源码目录中测试交付包。
+
+### 附加验收
+
+构建后运行 `npm run test:native`，在含中文的临时目录干净安装本地包并验证从 alpha.11 升级 SQLite。Windows、macOS 以实际原生 CI 结果为准。`corepack yarn test:scale` 检查长历史和百万行回填。Linux 可用 Podman 或 CONTAINER_RUNTIME=docker 执行 `corepack yarn test:faults`，在独立 PostgreSQL 容器中测试断连、重启及进程终止。需要本地端口，不连接项目配置的数据库。

@@ -54,6 +54,26 @@ jobs:
       - name: Verify isolated DDL package, browser bundle and Bun runtime
         run: corepack yarn test:ddl-package
 
+  native:
+    name: Native install and upgrade (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.x'
+      - run: corepack yarn install --immutable
+      - run: corepack yarn build
+      - run: corepack yarn vitest run tests/model-loader.test.ts
+      - run: npm run test:native
+
   package:
     name: Package and peer compatibility (Node 24.x)
     runs-on: ubuntu-24.04
@@ -135,16 +155,18 @@ jobs:
   gate:
     name: CI gate
     if: ${{ always() }}
-    needs: [verify, package, databases]
+    needs: [verify, package, databases, native]
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     env:
+      NATIVE_RESULT: ${{ needs.native.result }}
       VERIFY_RESULT: ${{ needs.verify.result }}
       PACKAGE_RESULT: ${{ needs.package.result }}
       DATABASES_RESULT: ${{ needs.databases.result }}
     steps:
       - name: Require every job to succeed
         run: |
+          test "$NATIVE_RESULT" = success
           test "$VERIFY_RESULT" = success
           test "$PACKAGE_RESULT" = success
           test "$DATABASES_RESULT" = success

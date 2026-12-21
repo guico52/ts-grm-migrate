@@ -51,3 +51,7 @@ Clean package installation and native model-loading checks passed with ts-grm `0
 | External adapters | The independent ddl entry exports version 1 SchemaAdapter, adaptSchema and checkAdapter. The checker repeats adaptation, validates references and checks snapshot and DDL consistency. Verify semantics on the target engine separately. See the [example](examples/adapter.ts). |
 
 See [workflows](workflows.md). Run `corepack yarn build && corepack yarn test:bundle` to exercise standalone installation outside the application.
+
+### Additional release checks
+
+After building, run `npm run test:native` for a clean tarball install and SQLite upgrade from alpha.11 under a Unicode path. Windows and macOS require actual native CI runs. Run `corepack yarn test:scale` to measure long SQLite history and a million-row backfill. Run `corepack yarn test:faults` on Linux with Podman or CONTAINER_RUNTIME=docker to interrupt a disposable PostgreSQL deployment. It needs local port binding and never targets your configured database.
