@@ -362,3 +362,67 @@ it('rejects destructive enum changes and untrusted native identifiers', () => {
     }),
   ).toThrow();
 });
+
+for (const dialect of ['sqlite', 'postgres', 'mysql', 'mssql', 'oracle'] as const) {
+  it.skipIf(dialect !== 'sqlite' && !engine)(
+    `retains values, a unique key and foreign keys through forward and reverse column rename in ${dialect}`,
+    async () => {
+      await replayTarget(
+        { dialect, database: { user: 'TGMAPP' }, models: ['./tests/model/model.ts'] },
+        process.cwd(),
+        dialect === 'sqlite' ? 'memory' : engine,
+        async ({ executor, introspector }) => {
+          const query = (s: string) => executor.query(s);
+          await query(
+            'create table rename_parent (legacy_id int not null primary key, label varchar(32) not null unique)',
+          );
+          await query(
+            'create table rename_child (ref_id int not null, constraint fk_rename_ref foreign key(ref_id) references rename_parent(legacy_id))',
+          );
+          await query("insert into rename_parent values(7,'kept')");
+          await query('insert into rename_child values(7)');
+          const initial = await introspector.introspect();
+          const table = initial.tables.find((t) => t.name.toLowerCase() === 'rename_parent')!;
+          const old = table.columns.find((c) => c.name.toLowerCase() === 'legacy_id')!.name;
+          const next = dialect === 'oracle' ? 'CURRENT_ID' : 'current_id';
+          const target = {
+            tables: initial.tables.map((t) =>
+              t === table
+                ? {
+                    ...t,
+                    columns: t.columns.map((c) => (c.name === old ? { ...c, name: next } : c)),
+                  }
+                : t,
+            ),
+          };
+          for (const [from, to, model] of [
+            [old, next, target],
+            [next, old, initial],
+          ] as const) {
+            const renamed = await renameSchema(
+              await introspector.introspect(),
+              model,
+              dialect,
+              [{ table: table.name, from, to }],
+              false,
+              dialect === 'oracle' ? 'TGMAPP' : undefined,
+            );
+            await executor.executeStatements(renamed.sql);
+            const actual = await introspector.introspect();
+            expect(new SchemaDiffer(dialect).diff(actual, renamed.from).changes).toEqual([]);
+            expect(
+              (
+                await query(
+                  `select p.label from rename_parent p join rename_child c on p.${to}=c.ref_id where p.label='kept'`,
+                )
+              ).rows,
+            ).toHaveLength(1);
+            await expect(query("insert into rename_parent values(8,'kept')")).rejects.toThrow();
+            await expect(query('insert into rename_child values(9)')).rejects.toThrow();
+          }
+        },
+      );
+    },
+    180000,
+  );
+}
