@@ -241,3 +241,10 @@ Run `tgm central --source "$SOURCE_SHA" --baseline "$TRUSTED_HISTORY" --target m
 Before building run `tgm central-check --baseline "$TRUSTED_HISTORY" --json` against the approved history. It fails on a changed model needing generation, missing snapshots or rewritten history. This checks consistency, not authorization. Run model code without credentials or repository write permissions. Keep the publisher separate.
 
 Before official migrations arrive, `tgm sandbox --target memory --fixture seed.sql --assert check.sql` builds the current model in a disposable SQLite database. Use docker or podman for server engines. Both SQL files are optional and must be trusted. After pulling, run `tgm reconcile --json` against a local development database. Resolve local changes and unpublished model differences separately. If only official files are pending, review them before deploying. Reconciliation performs no reset, history repair or migration.
+
+For push CI, import `runCentralQueue` from `ts-grm-migrate/publisher` in the trusted job. Set lockPath on a shared workspace, or serialize hosted jobs by branch in CI. Supply four callbacks.
+
+- head reads the actual remote source SHA and externally pinned baseline.
+- prepare dispatches an isolated generation worker. Supply its directory and an independently approved digest, or null for a verified no-op. Never treat an untrusted worker's own digest as authorization.
+- commit receives only the verified ID and file contents. Write migration.sql, snapshot.json and source.json under that ID's .tgm directory. Conditionally append to the expected source, returning the commit SHA or null on a stale head. Never force push. The queue recomputes up to three times by default.
+- build runs central-check on the exact resulting commit before building. Exclude the publisher identity from recursive generation. Trigger this job directly even when bot commits suppress push events.

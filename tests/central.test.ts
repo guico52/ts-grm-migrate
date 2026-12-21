@@ -52,12 +52,110 @@ it('converges independent central builds and refuses stale, rewritten and non-de
     expect(generate('a', approved.baseline).changed).toBe(false);
     const proof = path.join(root, 'a', `${approved.migrationId}.tgm`, 'source.json');
     expect(JSON.parse(await readFile(proof, 'utf8')).baseline).toBe(first.baseline);
+    const { runCentralQueue } = await import('../src/publisher');
+    const { mkdir } = await import('node:fs/promises');
+    let head = { source: 'a'.repeat(40), baseline: first.baseline };
+    await runCentralQueue({
+      lockPath: path.join(root, 'publish.lock'),
+      head: async () => head,
+      prepare: async () => ({ directory: path.dirname(proof), digest: approved.digest }),
+      commit: async (base, payload) => {
+        expect(base).toEqual(head);
+        const dest = path.join(root, 'b', `${payload.id}.tgm`);
+        await mkdir(dest);
+        await writeFile(path.join(dest, 'migration.sql'), payload.sql);
+        await writeFile(path.join(dest, 'snapshot.json'), payload.snapshot);
+        await writeFile(path.join(dest, 'source.json'), payload.provenance);
+        head = { source: 'b'.repeat(40), baseline: approved.baseline };
+        return head.source;
+      },
+      build: async () => {
+        expect(cli('b', 'central-check', '--baseline', head.baseline).ok).toBe(true);
+        await writeFile(
+          path.join(root, 'pulled.mjs'),
+          "import config from './b.mjs';export default {...config,database:{file:'local.db'}}",
+        );
+        expect(cli('pulled', 'deploy').applied).toHaveLength(2);
+        expect(cli('pulled', 'deploy').applied).toEqual([]);
+        expect(cli('pulled', 'reconcile').ok).toBe(true);
+      },
+    });
     await writeFile(proof, '{}');
     expect(generate('a', approved.baseline).diagnostic).toBe('central_invalid');
     await model("['n'+process.pid]=prop.i32();");
-    expect(generate('b', first.baseline).diagnostic).toBe('central_invalid');
-    expect(await readdir(path.join(root, 'b'))).toHaveLength(1);
+    expect(generate('b', approved.baseline).diagnostic).toBe('central_invalid');
+    expect(await readdir(path.join(root, 'b'))).toHaveLength(2);
     expect(await readdir(root)).not.toContain('untouched.db');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('serializes workers, discards stale work, retries conditional updates and builds the published revision', async () => {
+  const { runCentralQueue } = await import('../src/publisher');
+  const { createHash } = await import('node:crypto');
+  const { mkdir } = await import('node:fs/promises');
+  const root = await mkdtemp(path.resolve('.tgm-queue-'));
+  const hash = (s: string) => createHash('sha256').update(s).digest('hex');
+  const builds: string[] = [];
+  let source = 'a'.repeat(40),
+    attempt = 0,
+    published = false;
+  try {
+    const queue = {
+      lockPath: path.join(root, 'queue.lock'),
+      head: async () => ({ source, baseline: 'root' }),
+      prepare: async (base: { source: string }) => {
+        if (published) return null;
+        const sql = 'create table t(n int);';
+        const body = { id: '001', dialect: 'sqlite' };
+        const digest = hash(JSON.stringify(body));
+        const proof = { version: 1, ...base, ...body, sql: hash(sql), checkpoint: digest };
+        const directory = path.join(root, String(++attempt));
+        await mkdir(directory);
+        await writeFile(path.join(directory, 'source.json'), `${JSON.stringify(proof, null, 2)}\n`);
+        await writeFile(
+          path.join(directory, 'snapshot.json'),
+          `${JSON.stringify({ ...body, digest }, null, 2)}\n`,
+        );
+        await writeFile(path.join(directory, 'migration.sql'), sql);
+        if (attempt === 1) source = 'b'.repeat(40);
+        return { directory, digest: hash(JSON.stringify(proof)) };
+      },
+      commit: async (base: { source: string }, payload: { sql: string }) => {
+        expect(base.source).toBe(source);
+        expect(payload.sql).toContain('create table');
+        if (attempt === 2) {
+          source = 'c'.repeat(40);
+          return null;
+        }
+        published = true;
+        source = 'd'.repeat(40);
+        return source;
+      },
+      build: async (id: string) => {
+        builds.push(id);
+      },
+    };
+    const results = await Promise.all([runCentralQueue(queue), runCentralQueue(queue)]);
+    expect(results.map((r) => r.attempts).sort()).toEqual([1, 3]);
+    expect(builds).toEqual([source, source]);
+    await expect(
+      runCentralQueue({
+        ...queue,
+        retries: 0,
+        prepare: async () => {
+          source = 'e'.repeat(40);
+          return null;
+        },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      runCentralQueue({
+        ...queue,
+        prepare: async () => ({ directory: path.join(root, '3'), digest: 'f'.repeat(64) }),
+      }),
+    ).rejects.toThrow();
   } finally {
     await rm(root, { recursive: true, force: true });
   }

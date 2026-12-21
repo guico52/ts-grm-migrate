@@ -255,3 +255,10 @@ SQL 审查的 `levels` 与 `statements` 逐项对应。SAFE 表示识别出的�
 构建前对批准的历史运行 `tgm central-check --baseline "$TRUSTED_HISTORY" --json`，模型未生成、快照缺失或历史被改写时失败。此命令检查一致性，授权由外部系统控制。运行模型的任务不得持有凭证或仓库写权限，发布任务单独运行。
 
 正式迁移生成前，运行 `tgm sandbox --target memory --fixture seed.sql --assert check.sql` 按当前模型构建一次性 SQLite 库。服务端数据库使用 docker 或 podman。两个 SQL 文件均可选，仅使用可信输入。拉取后在开发库运行 `tgm reconcile --json`，分别处理本地变更和未发布模型差异。若只剩待执行的正式文件，审核后再部署。对账不会重置、修复历史或执行迁移。
+
+在 push CI 的可信任务中从 `ts-grm-migrate/publisher` 导入 `runCentralQueue`。共享工作区指定 lockPath，独立托管任务还需在 CI 按分支串行。接入四个回调。
+
+- head 读取实际远端 source SHA 和独立保存的可信 baseline。
+- prepare 调度隔离生成任务，提供制品目录 directory 和独立批准的 digest。只有确认无变化时返回 null。生成任务自行报告的摘要不能作为授权。
+- commit 只接收已核验的 ID 和文件内容。将 migration.sql、snapshot.json、source.json 写入此 ID 的 .tgm 目录，仅在预期源提交上追加。成功返回提交 SHA，基线过期返回 null。禁止强推。队列默认最多重新计算三次。
+- build 对实际提交执行 central-check 后再构建。排除机器人自身的递归触发，即使机器人提交不产生新 push 事件也直接调度构建。

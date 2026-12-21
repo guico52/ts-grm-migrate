@@ -11,6 +11,10 @@
       "types": "./dist/index.d.mts",
       "import": "./dist/index.mjs"
     },
+    "./publisher": {
+      "types": "./dist/publisher.d.mts",
+      "import": "./dist/publisher.mjs"
+    },
     "./patches": {
       "types": "./dist/vendor/rename-patches.d.mts",
       "import": "./dist/vendor/rename-patches.mjs",
