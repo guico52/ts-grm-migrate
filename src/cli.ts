@@ -30,6 +30,7 @@ import { deploymentGuard, workflow, workflowCommands } from './workflow.js';
 export type { ParsedArgs, RunOptions } from './cli/types.js';
 
 const commands = [
+  'fleet',
   'attest',
   'catalog',
   'doctor',
@@ -306,6 +307,7 @@ async function execute(
     ],
     rollback: ['steps', 'to', 'preview', 'digest'],
     deploy: ['strict', 'require-plan', 'accept-risk'],
+    fleet: ['tenants', 'concurrency', 'canary', 'require-plan', 'accept-risk'],
     catalog: ['schemas'],
     doctor: [],
     validate: [],
@@ -333,6 +335,13 @@ async function execute(
     report?.({ summary: { id, digest } });
     log(JSON.stringify({ id, digest }));
     return 0;
+  }
+  if (command === 'fleet') {
+    const { fleet } = await import('./fleet.js');
+    const summary = await fleet(config, cwd, flags);
+    report?.({ summary, reason: 'fleet_failed' });
+    log(JSON.stringify(summary));
+    return summary.retry.length ? 1 : 0;
   }
   if (command === 'doctor') {
     const { doctor } = await import('./doctor.js');

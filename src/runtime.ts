@@ -285,6 +285,7 @@ async function assembleRuntime(
     ? async () => options.frozenTarget!
     : tools.targetSchema;
   const migrator = new Migrator({
+    deploymentPolicy: config.deploymentPolicy,
     files: new FileMigrationStore(migrationsDir, dialect),
     history: new DatabaseMigrationHistoryStore({ executor, dialect, schema }),
     executor,

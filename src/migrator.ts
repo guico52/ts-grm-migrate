@@ -48,6 +48,7 @@ export type { SqlExecutor } from './executor.js';
 export type { MigrationFile } from './store.js';
 
 export interface MigratorOptions {
+  readonly deploymentPolicy?: import('./config.js').MigrateConfig['deploymentPolicy'];
   readonly excludeTables?: ReadonlyArray<TablePattern>;
   /** 默认 false，自动 DDL 跳过删表；仅 true 开启，不影响严格结构检查和已有 SQL。 */
   readonly allowDropTables?: boolean;
@@ -251,6 +252,30 @@ export class Migrator {
         if (jobs.has(required.id) && jobs.get(required.id) !== required.digest)
           throw diagnostic('data_changed');
         jobs.set(required.id, required.digest);
+      }
+      const policy = this._options.deploymentPolicy;
+      if (policy) {
+        const { reviewFile } = await import('./review.js');
+        for (const file of pending) {
+          const dialect = this._options.ddl.dialect;
+          const { id, checksum, statements } = reviewFile(file, dialect);
+          try {
+            if (
+              (await policy(
+                Object.freeze({
+                  version: 1,
+                  dialect,
+                  id,
+                  checksum,
+                  statements: Object.freeze(statements),
+                }),
+              )) !== true
+            )
+              throw diagnostic('policy_denied');
+          } catch {
+            throw diagnostic('policy_denied');
+          }
+        }
       }
       if (preflight) {
         await preflight(files, files.length - pending.length);

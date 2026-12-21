@@ -177,3 +177,9 @@ CREATE TABLE tgm_progress (
 ### 分支依赖
 
 线性 SQL 不变。计划分叉时，在每个新分支 SQL 第一行写 `-- tgm-parents-v1 ["001"]`，数组列出父迁移，空数组表示根。标记属于摘要，禁止改写已部署文件。用 heads 查看父图，join -n merge 生成引用所有顶点的汇合文件。先检查分支 SQL 能否共存。工具检查缺失父节点、重复、环与拓扑顺序，不能判断业务冲突。普通 deploy 只执行缺失节点。非连续已应用集合禁止使用依赖前缀的审批、回退和 diff。此流程针对预先声明依赖的 SQL 分支，不能改写已发布的线性快照链。汇合后重新验证快照。
+
+### 租户与策略
+
+在 tenants 中用别名映射到 {database, schema?}，共用方言和模型。运行 `fleet --tenants a,b --concurrency 2 --json` 只读比较版本、待执行数量及已应用快照漂移。按同一 Schema 和审核计划分组，加 --require-plan verified.json 和需要的 --accept-risk 摘要才会部署。默认先验证第一个租户，--canary N 指定首批数量，失败停止放量。复核后用 retry 返回的别名重新选择。各库独立提交。
+
+可配置可信 deploymentPolicy 函数。每个待部署文件传入冻结的 {version:1,dialect,id,checksum,statements}，只有返回布尔 true 才继续内置检查。异常时拒绝，重放也适用。无法携带策略的 bundle 拒绝生成。该钩子只管部署，不为 dev、push、data 或手工恢复提供权限控制。

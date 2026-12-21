@@ -16,6 +16,14 @@ export const diagnostics = {
     en: 'This operation needs a linear applied prefix. Reconcile the branches first.',
     'zh-CN': '此操作需要连续前缀，请先合并已应用的分支。',
   },
+  fleet_invalid: {
+    en: 'Specify configured tenant names, bounded concurrency and a valid canary size.',
+    'zh-CN': '请指定配置内的租户、并发上限和灰度批数。',
+  },
+  policy_denied: {
+    en: 'Deployment policy rejected the migration. Review the configured policy.',
+    'zh-CN': '部署策略拒绝了迁移，请复核配置。',
+  },
   report_path: {
     en: 'Use a new .html graph or .sarif report path.',
     'zh-CN': '请指定新的 .html 图表或 .sarif 报告路径。',

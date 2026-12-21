@@ -173,3 +173,9 @@ PostgreSQL supports `bundle --format sql --plan review.json.verified.json --acce
 ### Dependency branches
 
 Before deploying a SQL branch, put `-- tgm-parents-v1 ["001"]` on its first line. An empty array starts a root. Inspect heads, review compatibility and create a join with `join -n merge`. Deployment rejects multiple heads and invalid graphs and applies missing nodes in topological order. Only declared SQL branches can join. Do not edit published checksums or linear snapshots. Operations requiring a linear applied prefix reject divergent deployments. Verify the merged snapshot afterwards.
+
+### Fleets and policies
+
+Configure tenants as a record of aliases to {database, schema?} sharing the project dialect and models. `fleet --tenants a,b --concurrency 2 --json` compares applied heads, pending counts and snapshot drift without writing. Add --require-plan verified.json and any required --accept-risk digest to deploy. Use a separate cohort per plan and schema. The first tenant (or --canary N) must pass before rollout. Select the returned retry aliases after reconciliation. Commits remain per database.
+
+An optional trusted deploymentPolicy function receives a frozen {version:1, dialect, id, checksum, statements} per pending SQL file. Only literal true allows normal deploy checks to continue. Exceptions deny execution. Policies also apply to replay. Bundles refuse policies they cannot carry. This is a deployment hook, not a sandbox or permission system for direct dev, push, data or manual recovery.

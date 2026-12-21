@@ -1,0 +1,110 @@
+import path from 'node:path';
+import type { MigrateConfig } from './config.js';
+import { diagnostic } from './diagnostics/error.js';
+import { SchemaDiffer } from './differ.js';
+import { manifestPath } from './manifest.js';
+import { createRuntime, DEFAULT_LOCK_PATH, DEFAULT_MIGRATIONS_DIR } from './runtime.js';
+import { FileMigrationStore } from './store.js';
+import { actual, deploymentGuard, managed } from './workflow.js';
+
+interface Result {
+  name: string;
+  status: 'ok' | 'error' | 'drift' | 'unverified' | 'skipped';
+  head?: string | null;
+  pending?: number;
+  differences?: number;
+  durationMs?: number;
+}
+export async function fleet(
+  config: MigrateConfig,
+  cwd: string,
+  flags: ReadonlyMap<string, true | string>,
+) {
+  const selection = flags.get('tenants');
+  const names = typeof selection === 'string' ? selection.split(',') : [];
+  const limit = Number(flags.get('concurrency') ?? 1);
+  const write = flags.has('require-plan');
+  const canary = Number(flags.get('canary') ?? (write ? 1 : 0));
+  const tenants = config.tenants;
+  if (
+    !tenants ||
+    !names.length ||
+    new Set(names).size !== names.length ||
+    names.some(
+      (n) => !/^\w[\w-]{0,63}$/.test(n) || !Object.hasOwn(tenants, n) || !tenants[n]?.database,
+    ) ||
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > 32 ||
+    flags.get('concurrency') === true ||
+    flags.get('canary') === true ||
+    !Number.isInteger(canary) ||
+    canary > names.length ||
+    (write ? canary < 1 : flags.has('canary') || flags.has('accept-risk'))
+  )
+    throw diagnostic('fleet_invalid');
+  const plan = write ? manifestPath(cwd, flags.get('require-plan')) : undefined;
+  const dialect = config.dialect ?? 'postgres';
+  const { files, points } = await new FileMigrationStore(
+    path.resolve(cwd, config.migrationsDir ?? DEFAULT_MIGRATIONS_DIR),
+    dialect,
+  ).loadHistory();
+  const results: Result[] = names.map((name) => ({ name, status: 'skipped' }));
+  async function check(result: Result) {
+    const start = Date.now();
+    const { name } = result;
+    const tenant = tenants![name]!;
+    const target: MigrateConfig = {
+      ...config,
+      database: tenant.database,
+      schema: tenant.schema ?? config.schema,
+      lockPath: `${config.lockPath ?? DEFAULT_LOCK_PATH}.${name}`,
+    };
+    try {
+      const runtime = await createRuntime(target, cwd, { readOnly: !write });
+      try {
+        if (plan)
+          await runtime.migrator.deploy(
+            deploymentGuard(target, cwd, runtime, plan, flags.get('accept-risk')),
+          );
+        const status = await runtime.migrator.validate(files);
+        const head = files[status.applied.length - 1]?.id ?? null;
+        result.head = head;
+        result.pending = status.pending.length;
+        const expected = head ? points.get(head) : { tables: [] };
+        if (!expected) {
+          result.status = 'unverified';
+          return;
+        }
+        const count = new SchemaDiffer(dialect).diff(
+          await actual(runtime, target),
+          managed(expected, target),
+        ).changes.length;
+        result.differences = count;
+        result.status = count || (write && result.pending) ? 'drift' : 'ok';
+      } finally {
+        await runtime.close();
+      }
+    } catch {
+      result.status = 'error';
+    } finally {
+      result.durationMs = Date.now() - start;
+    }
+  }
+  async function group(list: Result[]) {
+    let next = 0;
+    await Promise.all(
+      Array.from({ length: Math.min(limit, list.length) }, async () => {
+        while (next < list.length) await check(list[next++]!);
+      }),
+    );
+  }
+  const first = results.slice(0, canary);
+  await group(first);
+  if (first.every((r) => r.status === 'ok')) await group(results.slice(canary));
+  return {
+    mode: write ? 'deploy' : 'compare',
+    results,
+    retry: results.filter((r) => r.status !== 'ok').map((r) => r.name),
+  };
+}

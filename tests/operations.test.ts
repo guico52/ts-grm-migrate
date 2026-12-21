@@ -483,3 +483,45 @@ it('sorts explicit dependencies and rejects cycles and absent parents', async ()
   await add('b', '[]');
   expect((await cli('deploy')).applied).toEqual(['b', 'a']);
 });
+it('compares tenants, stops on a failed canary and retries a selected set without leaking credentials', async () => {
+  const a = path.join(root, 'a.sqlite'),
+    b = path.join(root, 'b.sqlite');
+  const plan = path.join(root, 'review.json');
+  const old = await readFile(config, 'utf8');
+  const tenants = {
+    a: { database: { file: a } },
+    b: { database: { file: b } },
+    bad: { database: { file: path.join(root, 'secret', 'db') } },
+  };
+  const cfg = async (policy: string) => {
+    config = path.join(root, `${Math.random()}.mjs`);
+    await writeFile(
+      config,
+      `${old.replace('export default ', `export default {tenants:${JSON.stringify(tenants)},deploymentPolicy:${policy},...`)}}`,
+    );
+  };
+  await cfg('undefined');
+  await writeFile(a, '');
+  await writeFile(b, '');
+  await cli('generate', '-n', 'init');
+  const { digest } = await cli('plan', '--pending', '--out', plan);
+  expect((await cli('verify', '--target', 'memory', '--plan', plan)).ok).toBe(true);
+  const fleet = (names: string, ...args: string[]) =>
+    cli('fleet', '--tenants', names, '--concurrency', '2', ...args);
+  const deploy = ['--require-plan', `${plan}.verified.json`, '--accept-risk', digest];
+  const failed = await fleet('bad,b', ...deploy);
+  expect(failed.results.map((r: { status: string }) => r.status)).toEqual(['error', 'skipped']);
+  expect(JSON.stringify(failed)).not.toContain('secret');
+  expect((await fleet('a,b')).results[0].pending).toBe(1);
+  expect((await fleet('a,b', ...deploy)).retry).toEqual([]);
+  const target = new Database(a);
+  target.exec('create table extra(n int)');
+  target.close();
+  expect((await fleet('a,b')).retry).toEqual(['a']);
+  await cfg('()=>{throw Error("secret")}');
+  expect((await cli('deploy')).diagnostic).toBe('policy_denied');
+  await cfg('()=> "true"');
+  expect((await cli('deploy')).diagnostic).toBe('policy_denied');
+  await cfg('input=>Object.isFrozen(input)&&Object.isFrozen(input.statements)');
+  expect((await cli('deploy')).ok).toBe(true);
+});

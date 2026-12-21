@@ -69,6 +69,16 @@ export function validateSeedConfig(value: unknown): asserts value is SeedConfig 
 }
 
 export interface MigrateConfig {
+  readonly tenants?: Readonly<Record<string, { database: DatabaseConfig; schema?: string }>>;
+  readonly deploymentPolicy?: (
+    input: Readonly<{
+      version: 1;
+      dialect: import('./dialect.js').DialectName;
+      id: string;
+      checksum: string;
+      statements: readonly string[];
+    }>,
+  ) => boolean | Promise<boolean>;
   readonly modelNames?: Readonly<Record<string, string>>;
   /** Additional declarations keyed by physical table and column names. */
   readonly metadata?: Readonly<Record<string, import('./schema/metadata.js').ModelMetadata>>;
@@ -191,6 +201,8 @@ function validateConfig(value: unknown, file: string): MigrateConfig {
   if (config.language != null && config.language !== 'en' && config.language !== 'zh-CN') {
     throw diagnostic('config_6', file, String(config.language));
   }
+  if (config.deploymentPolicy !== undefined && typeof config.deploymentPolicy !== 'function')
+    throw diagnostic('policy_denied');
   validateExcludeTables(config.excludeTables);
   validateAllowDropTables(config.allowDropTables);
   if (config.seed !== undefined) validateSeedConfig(config.seed);
