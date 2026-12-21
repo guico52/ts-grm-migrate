@@ -85,6 +85,8 @@ jobs:
         run: corepack yarn test:package 0.0.14
       - name: Verify upgrade from published alpha and database-first workflow
         run: corepack yarn test:upgrade
+      - name: Check long SQLite history and resumable million-row backfill
+        run: corepack yarn test:scale
       - name: Verify standalone deployment and tamper detection
         run: corepack yarn test:bundle
 

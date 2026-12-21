@@ -44,6 +44,7 @@
     "test:ddl-package": "node scripts/test-ddl-package.ts",
     "test:package": "node scripts/test-package.ts",
     "test:upgrade": "node scripts/test-upgrade.ts",
+    "test:scale": "node scripts/test-scale.ts",
     "test:bundle": "node scripts/test-bundle.ts",
     "prepack": "npm run build",
     "test:postgres-mysql": "bash scripts/test-postgres-mysql.sh"
