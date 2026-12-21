@@ -63,7 +63,12 @@ export async function runModules(
 
 export async function generateModules(targets: readonly ModuleTarget[]) {
   const { loadConfig } = await import('./config.js');
-  const { run } = await import('./cli.js');
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const { fileURLToPath } = await import('node:url');
+  const entry = fileURLToPath(
+    new URL(import.meta.url.endsWith('.ts') ? '../dist/bin.mjs' : './bin.mjs', import.meta.url),
+  );
   const dirs = new Set<string>();
   const failed = new Set<string>();
   for (const target of targets) {
@@ -81,9 +86,13 @@ export async function generateModules(targets: readonly ModuleTarget[]) {
     if (dirs.has(root)) throw diagnostic('central_invalid');
     dirs.add(root);
   }
-  return runModules(
-    targets,
-    async (cwd, id) =>
-      !failed.has(id) && (await run(['generate', '--json'], cwd, { log: () => {} })) === 0,
-  );
+  return runModules(targets, async (cwd, id) => {
+    if (failed.has(id)) return false;
+    // Each module owns its ts-grm model registry, including identical logical names.
+    const { stdout } = await promisify(execFile)(process.execPath, [entry, 'generate', '--json'], {
+      cwd,
+      timeout: 300000,
+    });
+    return JSON.parse(stdout).ok === true;
+  });
 }

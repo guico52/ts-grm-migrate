@@ -125,12 +125,12 @@ export async function central(
       const point: Checkpoint | undefined = file
         ? JSON.parse(await readFile(path.join(work, file.snapshotPath!), 'utf8'))
         : undefined;
-      return { file, point, model: result.modelDigest, invoke };
+      return { file, point, model: result.modelDigest, changes: result.changes, invoke };
     };
     const first = await generate('a'),
       second = await generate('b');
     if (!first.model || JSON.stringify(first) !== JSON.stringify(second)) throw invalid();
-    const { file, point, model } = first;
+    const { file, point, model, changes } = first;
     if (!file || !point) {
       const pin = files.length
         ? await optional(path.join(dir, `${files.at(-1)!.id}.tgm`, 'source.json'))
@@ -144,7 +144,7 @@ export async function central(
       return { ok: true, changed: false, baseline };
     }
     const review = reviewFile(file, dialect);
-    if (check) return { ok: false, changed: true, baseline, review };
+    if (check) return { ok: false, changed: true, baseline, changes, review };
     const proof = {
       version: 1,
       generator,
@@ -162,7 +162,7 @@ export async function central(
     const verified = await first.invoke(['verify', '--target', String(target)]);
     if (verified.unverifiedDataJobs?.length) throw invalid();
     if (review.requiresReview && flags.get('accept-risk') !== digest)
-      return { ok: false, changed: true, review, digest, sql: file.sql, baseline };
+      return { ok: false, changed: true, changes, review, digest, sql: file.sql, baseline };
     const store = new FileMigrationStore(dir, dialect);
     if ((await historyDigest(dir, await store.listFiles())) !== baseline) throw invalid();
     await publishCheckpoint(dir, point, file.sql, proof);
@@ -171,6 +171,7 @@ export async function central(
       changed: true,
       digest,
       migrationId: file.id,
+      changes,
       review,
       baseline: await historyDigest(dir, await store.listFiles()),
     };
@@ -188,6 +189,11 @@ export async function provenance(dir: string, files: readonly MigrationFile[]) {
       if (!raw) return { id: f.id, source: null };
       const p = JSON.parse(raw);
       if (
+        p.version !== 1 ||
+        (p.business !== undefined &&
+          (typeof p.business !== 'string' || !/^[-a-zA-Z0-9_.+]{1,80}$/.test(p.business))) ||
+        (p.artifact !== undefined &&
+          (typeof p.artifact !== 'string' || !/^[0-9a-f]{64}$/.test(p.artifact))) ||
         p.id !== f.id ||
         p.sql !== f.checksum ||
         p.checkpoint !==

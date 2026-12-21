@@ -53,7 +53,11 @@ it('converges independent central builds and refuses stale, rewritten and non-de
     expect(generate('a').diagnostic).toBe('central_invalid');
     expect(cli('a', 'central-check', '--baseline', first.baseline).ok).toBe(true);
     await model('name=prop.str(30);age=prop.i32().nullable();');
-    expect(cli('a', 'central-check', '--baseline', first.baseline).ok).toBe(false);
+    expect(cli('a', 'central-check', '--baseline', first.baseline)).toMatchObject({
+      ok: false,
+      changes: [{ kind: 'ALTER_TABLE', columns: [{ kind: 'ADD_COLUMN', name: 'AGE' }] }],
+      review: { requiresReview: true },
+    });
     const review = generate('a', first.baseline);
     expect(review).toMatchObject({ ok: false, changed: true });
     expect(await readdir(path.join(root, 'a'))).toHaveLength(1);
@@ -192,4 +196,38 @@ it('blocks dependents while unrelated database modules still generate', async ()
   expect(developerConfig(config, 'alice').database.file).not.toBe(
     developerConfig(config, 'bob').database.file,
   );
+});
+it('generates isolated module histories even when a sibling configuration fails', async () => {
+  const { generateModules } = await import('../src/modules');
+  const { mkdir } = await import('node:fs/promises');
+  const root = await mkdtemp(path.resolve('.tgm-modules-'));
+  try {
+    const targets = ['bad', 'dependent', 'first', 'second'].map((id) => ({
+      id,
+      cwd: path.join(root, id),
+      dependsOn: id === 'dependent' ? ['bad'] : id === 'second' ? ['first'] : [],
+    }));
+    for (const { cwd, id } of targets) {
+      await mkdir(cwd);
+      if (id === 'bad') continue;
+      await writeFile(
+        path.join(cwd, 'ts-grm-migrate.config.mjs'),
+        "export default {dialect:'sqlite',models:['./model.mjs'],database:{file:'local.db'},migrationsDir:'history'}",
+      );
+      await writeFile(
+        path.join(cwd, 'model.mjs'),
+        "import {model,prop} from '@ts-grm/core'; export const Item=model('Item','id',class{id=prop.i32()})",
+      );
+    }
+    expect(await generateModules(targets)).toEqual({
+      bad: 'failed',
+      dependent: 'blocked',
+      first: 'ok',
+      second: 'ok',
+    });
+    for (const id of ['first', 'second'])
+      expect(await readdir(path.join(root, id, 'history'))).toHaveLength(1);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

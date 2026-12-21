@@ -661,7 +661,29 @@ export async function workflow(
         ...intents.after,
       ]);
       if (!sql.trim()) throw diagnostic('flow_workflow_11');
-      report?.({ summary: { changed: true, checksum: checksumOf(sql) } });
+      report?.({
+        summary: {
+          changed: true,
+          checksum: checksumOf(sql),
+          changes: [
+            ...applied.map((m) => ({ kind: m.table ? 'RENAME_COLUMN' : 'RENAME_TABLE', ...m })),
+            ...diff.changes.map((c) => ({
+              kind: c.kind,
+              table: c.kind === 'CREATE_TABLE' ? c.table.name : c.table,
+              ...(c.kind === 'ALTER_TABLE'
+                ? {
+                    columns: c.columns.map((col) => ({
+                      kind: col.kind,
+                      name: col.kind === 'ADD_COLUMN' ? col.column.name : col.column,
+                    })),
+                    indexes: c.indexes.map((i) => i.kind),
+                    constraints: c.constraints.map((k) => k.kind),
+                  }
+                : {}),
+            })),
+          ],
+        },
+      });
       if (flags.has('preview')) {
         log(sql);
         return 0;
