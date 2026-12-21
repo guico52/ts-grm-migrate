@@ -30,8 +30,7 @@ export const Item = model('Item', 'id', class {
 `,
     'tgm-ci.sh': `#!/bin/sh
 set -eu
-npx --no-install tgm lint --json
-npx --no-install tgm verify --target ${target} --json
+npx --no-install tgm ci --target ${target} --json
 `,
   };
   const names = await readdir(cwd);

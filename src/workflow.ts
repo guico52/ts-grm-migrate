@@ -52,6 +52,8 @@ export async function actual(
 }
 
 export const workflowCommands = [
+  'review',
+  'ci',
   'graph',
   'squash',
   'bundle',
@@ -85,6 +87,8 @@ export async function workflow(
     return differences.length;
   };
   const allowed: Record<string, string[]> = {
+    review: [],
+    ci: ['target', 'accept-risk'],
     squash: ['through', 'out', 'preview'],
     bundle: ['plan', 'out'],
     conflicts: ['other'],
@@ -187,6 +191,28 @@ export async function workflow(
       }
     };
     const empty = { tables: [] };
+    if (command === 'review' || command === 'ci') {
+      const model = managed(await offlineTools(config, cwd).targetSchema(), config);
+      const { digest, pending: reviews } = manifest(config, files, points, 0, model);
+      const differences = last
+        ? compare('snapshot → model', managed(last, config), model)
+        : head
+          ? null
+          : compare('root → model', empty, model);
+      const requiresReview = reviews.some((r) => r.requiresReview);
+      const accepted = flags.get('accept-risk');
+      const blocked = requiresReview
+        ? accepted !== digest
+        : accepted !== undefined && accepted !== digest;
+      log(JSON.stringify({ reviews, digest, differences }));
+      report?.({
+        summary: { reviews, digest, differences, requiresReview },
+        reason: differences ? 'drift' : 'review_required',
+      });
+      if (differences || blocked) return 1;
+      if (command === 'review') return 0;
+      // Continue into the existing isolated replay while holding the same project lock.
+    }
     if (command === 'create') {
       const name = flags.get('name');
       if (typeof name !== 'string' || !name.trim()) throw diagnostic('flow_workflow_4');
@@ -428,7 +454,7 @@ export async function workflow(
       replayTarget(
         { ...config, migrationsDir, lockPath: `${lock.path}.replay` },
         cwd,
-        flags.get('target'),
+        flags.get('target') ?? (command === 'ci' && dialect === 'sqlite' ? 'memory' : undefined),
         async (runtime) => {
           const result = await runtime.migrator.deploy(async (loaded) =>
             assertFiles(replayFiles, loaded),

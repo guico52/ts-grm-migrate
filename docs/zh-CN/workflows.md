@@ -145,3 +145,7 @@ CREATE TABLE tgm_progress (
 ### 环境诊断
 
 在可信项目中运行 `tgm doctor --json`，检查已加载的 Node 和 ORM 版本、驱动解析、模型、文件历史、快照、数据库目录读取及应用记录。待执行文件、缺失末尾快照以及服务端隔离重放所需容器不可用仅提示，检查失败返回 1。读取成功不能证明拥有 DDL 权限。诊断不会创建缺失的 SQLite 文件，配置与模型仍会执行应用代码。
+
+### 提交前与 CI
+
+日常开发用 `dev -n name` 生成并执行，需先审阅时用 `generate -n name` 离线生成。提交前运行 `tgm review --json` 检查全部 SQL、文件完整性及末尾快照与模型差异。纯 SQL 历史无末尾快照时 differences 为 null，须重放确认。风险或差异返回 1。运行 `tgm ci --json` 可在同一锁内审查并隔离重放，SQLite 默认 memory，服务端显式选择 --target docker 或 podman。审核可信历史后可向 ci 传 --accept-risk 和 review 的 digest，输入变化需重审。不要自动批准。该摘要针对从空库开始的完整历史，生产仍需 plan --pending、verify --plan 和 deploy --require-plan。

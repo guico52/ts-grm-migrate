@@ -145,3 +145,7 @@ Use `tgm squash --through <id> --preview` for a prefix of at least two files. Re
 ### Readiness
 
 Run `tgm doctor --json` after configuring a trusted project. It checks the loaded Node and ORM versions, driver resolution, models, local history, snapshot availability, catalog reads and applied history. Pending files, a missing head snapshot and unavailable Docker/Podman for server replay are advisory. Failures exit 1. Successful reads do not establish DDL privileges. The tool does not create a missing SQLite file. Configuration and models still run as application code.
+
+### Before commit and in CI
+
+Use `dev -n name` to generate and apply, or `generate -n name` for offline changes. Run `tgm review --json` to check local history, all SQL and model differences against the last snapshot. A SQL-only head reports null differences until replay. Risk or drift exits 1. Run `tgm ci --json` to combine review and isolated replay under one lock. SQLite defaults to memory. Servers require --target docker or podman. After reviewing trusted files, supply --accept-risk with the review digest to ci. Never approve automatically. This covers the full history from empty. Production still uses plan --pending, verify --plan and deploy --require-plan.

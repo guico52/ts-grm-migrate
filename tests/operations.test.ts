@@ -207,3 +207,17 @@ it('diagnoses project readiness without writing history or exposing paths', asyn
   expect(JSON.stringify(error)).not.toContain('not-json-secret');
   expect((await cli('doctor', '--force')).ok).toBe(false);
 });
+it('combines offline review and isolated replay without changing the application database', async () => {
+  expect((await cli('review')).reason).toBe('drift');
+  expect((await cli('generate', '-n', 'init')).ok).toBe(true);
+  const review = await cli('review');
+  const run = () => cli('ci', ...(review.requiresReview ? ['--accept-risk', review.digest] : []));
+  expect(await run()).toMatchObject({ ok: true, replayed: 1 });
+  await writeFile(path.join(dir, 'z.sql'), 'delete from nonexistent;');
+  const risky = await cli('review');
+  expect(risky.reason).toBe('review_required');
+  expect((await cli('ci', '--accept-risk', review.digest)).ok).toBe(false);
+  expect((await cli('ci', '--accept-risk', risky.digest)).reason).not.toBe('review_required');
+  expect((await cli('ci', '--target', 'production')).ok).toBe(false);
+  expect(db.prepare('select * from sqlite_master').all()).toHaveLength(0);
+});

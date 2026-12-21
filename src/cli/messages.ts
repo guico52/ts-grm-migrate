@@ -6,6 +6,8 @@ const en = {
 Usage: tgm <command> [options]
 
 Commands:
+  review                       Check SQL and snapshot against models offline
+  ci [--target METHOD]         Review then replay [--accept-risk SHA256]
   doctor                       Check project and database readiness without writes
   pull [--tables A,B]          Preview models [--out path --write]
   rollback [--steps N | --to ID]  Review --preview then execute --digest SHA256
@@ -149,6 +151,8 @@ const zhCN = {
 用法: tgm <命令> [选项]
 
 命令:
+  review                       离线审查 SQL、快照和模型
+  ci [--target METHOD]         审查并隔离重放 [--accept-risk SHA256]
   doctor                       只读检查项目、数据库和隔离重放环境
   pull [--tables A,B]          预览反向模型 [--out path --write]
   rollback [--steps N | --to ID]  先 --preview 再以 --digest SHA256 执行
