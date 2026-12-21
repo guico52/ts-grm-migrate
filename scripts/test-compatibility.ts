@@ -93,7 +93,15 @@ try {
         if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
       }
     }
-    for (const entry of ['src', 'tests', 'scripts', 'dist', 'tsconfig.json', 'vitest.config.ts']) {
+    for (const entry of [
+      'src',
+      'tests',
+      'scripts',
+      'extensions',
+      'dist',
+      'tsconfig.json',
+      'vitest.config.ts',
+    ]) {
       await cp(path.join(root, entry), path.join(cwd, entry), { recursive: true });
     }
     if (!patchVersion) {
