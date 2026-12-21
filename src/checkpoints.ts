@@ -149,7 +149,12 @@ export async function readCheckpoints(
 }
 
 // Publish a complete directory with one rename. Readers ignore unfinished staging directories.
-export async function publishCheckpoint(dir: string, point: Checkpoint, sql?: string) {
+export async function publishCheckpoint(
+  dir: string,
+  point: Checkpoint,
+  sql?: string,
+  provenance?: object,
+) {
   await mkdir(dir, { recursive: true });
   const tmp = await mkdtemp(path.join(dir, '.tgm-stage-'));
   try {
@@ -159,6 +164,10 @@ export async function publishCheckpoint(dir: string, point: Checkpoint, sql?: st
       await link(json, path.join(dir, `${point.id}.snapshot.json`));
     } else {
       await writeFile(path.join(tmp, 'migration.sql'), sql, { flag: 'wx' });
+      if (provenance)
+        await writeFile(path.join(tmp, 'source.json'), `${JSON.stringify(provenance, null, 2)}\n`, {
+          flag: 'wx',
+        });
       await rename(tmp, path.join(dir, `${point.id}.tgm`));
     }
   } finally {

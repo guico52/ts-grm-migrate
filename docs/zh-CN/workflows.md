@@ -247,3 +247,9 @@ SQL 审查的 `levels` 与 `statements` 逐项对应。SAFE 表示识别出的�
 定义模型前执行 `import 'ts-grm-migrate/patches'`。例如 `displayName = prop.str(50).renameFrom('oldName')`，字符串表示上一份生成快照中的属性名。旧快照缺少属性信息时使用 `renameFrom({column: 'OLD_NAME'})`。通过 generate 和 verify 检查后再部署。快照保存字段身份和已消费声明，后续可复用旧名。来源缺失或冲突会阻止生成，连续改名须保留中间快照。含改名声明的模型请勿直接 dev 或 push。
 
 使用 `generate --intents changes.json` 保存无法从最终模型推导的显式 SQL。例如 `{"version":1,"changes":[{"id":"fill","phase":"after","sql":"UPDATE items SET active=1 WHERE active IS NULL;","dependsOn":[]}]}`。每个 ID 只在生成历史中消费一次。before 在生成的 DDL 之前，after 在其后。依赖必须已消费或能按阶段顺序满足。循环、缺失依赖、重复 ID、篡改已消费项均会阻断。修正旧操作请使用新 ID。长任务独立回填。意图文件不能与草稿编辑或指定历史基线预览混用。
+
+### 中心生成
+
+在锁定依赖的一次性检出目录执行 `tgm central --source "$SOURCE_SHA" --baseline "$TRUSTED_HISTORY" --target memory --json`。使用完整源提交 ID 和先前可信的 `history --json` 基线，只有空历史可用 root。可选的 `--intents FILE` 各次保持一致。两个独立进程在临时目录生成，变更还须通过隔离重放。需审查时去掉 --json 查看 SQL，审核通过才用 --accept-risk 指定本次摘要。成功后新增一个含 source.json 的 .tgm 目录。新基线由外部可信系统保存，不能取自待审核变更。
+
+构建前对批准的历史运行 `tgm central-check --baseline "$TRUSTED_HISTORY" --json`，模型未生成、快照缺失或历史被改写时失败。此命令检查一致性，授权由外部系统控制。运行模型的任务不得持有凭证或仓库写权限，发布任务单独运行。

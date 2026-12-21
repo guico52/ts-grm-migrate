@@ -59,6 +59,8 @@ export async function actual(
 export const workflowCommands = [
   'preflight',
   'rehearse',
+  'central',
+  'central-check',
   'reverse',
   'review',
   'ci',
@@ -99,6 +101,8 @@ export async function workflow(
   };
   const allowed: Record<string, string[]> = {
     preflight: [],
+    central: ['source', 'baseline', 'target', 'accept-risk', 'intents'],
+    'central-check': ['baseline', 'intents'],
     rehearse: ['through', 'fixture', 'assert', 'target'],
     reverse: ['target', 'write'],
     review: [],
@@ -112,7 +116,7 @@ export async function workflow(
     rebase: ['other', 'unpublished', 'target'],
     pull: ['strategy', 'split', 'tables', 'schema', 'out', 'write', 'merge'],
     verify: ['target', 'init-snapshot', 'plan'],
-    generate: ['intents', 'name', 'preview', 'from', 'interactive', 'draft'],
+    generate: ['epoch', 'intents', 'name', 'preview', 'from', 'interactive', 'draft'],
     finalize: ['id', 'target'],
     plan: ['offline', 'pending', 'out', 'online'],
     lint: ['sarif'],
@@ -137,6 +141,21 @@ export async function workflow(
     if (base !== undefined && (!flags.has('preview') || typeof base !== 'string'))
       throw diagnostic('flow_workflow_8');
     const { files, points } = await store.loadHistory(base);
+    if (command === 'central' || command === 'central-check') {
+      const { central } = await import('./central.js');
+      const { ok, sql, ...summary } = await central(
+        config,
+        cwd,
+        dir,
+        files,
+        flags,
+        command === 'central-check',
+      );
+      log(JSON.stringify(summary));
+      if (sql) log(sql);
+      report?.({ summary, reason: 'review_required' });
+      return ok ? 0 : 1;
+    }
     if (command === 'rehearse') {
       const { rehearse } = await import('./rehearse.js');
       const summary = await rehearse(config, cwd, files, flags);
@@ -361,6 +380,7 @@ export async function workflow(
     if (command === 'history') {
       report?.({
         summary: {
+          baseline: await (await import('./central.js')).historyDigest(dir, files),
           history: files.map(({ id, checksum }) => ({ id, checksum, snapshot: points.has(id) })),
         },
       });
@@ -545,6 +565,12 @@ export async function workflow(
       if (!source) throw diagnostic('flow_workflow_9');
       const { targetSchema, ddl } = offlineTools(config, cwd);
       const model = managed(await targetSchema(), config);
+      const epoch = flags.get('epoch');
+      if (epoch !== undefined) {
+        if (typeof epoch !== 'string' || !/^\d{12,13}$/.test(epoch))
+          throw diagnostic('central_invalid');
+        report?.({ summary: { modelDigest: checksumOf(JSON.stringify(model)) } });
+      }
       const {
         from,
         sql: renames,
@@ -586,7 +612,11 @@ export async function workflow(
         return 0;
       }
       const name = flags.get('name');
-      const id = nextMigrationId(files, typeof name === 'string' ? name : '');
+      const id = nextMigrationId(
+        files,
+        typeof name === 'string' ? name : '',
+        epoch === undefined ? undefined : Number(epoch),
+      );
       if (head && id <= head.id) throw diagnostic('flow_workflow_12', head.id);
       report?.({ summary: { migrationId: id, draft: flags.has('draft') } });
       if (flags.has('draft')) {

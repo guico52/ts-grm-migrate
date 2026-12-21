@@ -414,6 +414,10 @@ export const diagnostics = {
     en: 'Unsupported database structure: {0}; {1}. Refusing to change it.',
     'zh-CN': '不支持的数据库结构：{0}；{1}。拒绝修改。',
   },
+  central_invalid: {
+    en: 'Check the trusted history, source revision, deterministic model and isolated replay.',
+    'zh-CN': '请检查可信历史基线、源提交、模型确定性及隔离重放结果。',
+  },
   intent_invalid: {
     en: 'Invalid SQL intent, dependency order or changed consumed intent.',
     'zh-CN': 'SQL 意图无效、依赖顺序不正确或已消费内容被修改。',

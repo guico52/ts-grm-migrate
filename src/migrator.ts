@@ -850,9 +850,13 @@ function failureLogs(
   ].join('\n');
 }
 
-export function nextMigrationId(existing: readonly MigrationFile[], name: string) {
+export function nextMigrationId(
+  existing: readonly MigrationFile[],
+  name: string,
+  now = Date.now(),
+) {
   // 新 id 要排在所有已有时间戳之后，即使系统时钟回拨。
-  let time = Date.now();
+  let time = now;
   for (const file of existing) {
     const match = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{3})?(?:_|$)/.exec(file.id);
     if (match) {
