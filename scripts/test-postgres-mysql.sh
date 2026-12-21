@@ -43,3 +43,7 @@ if [[ -n "${TS_GRM_TEST_VERSION:-}" ]]; then
 else
   corepack yarn vitest run tests/cli-postgres.test.ts tests/ddl-postgres.test.ts tests/introspector-postgres.test.ts tests/migrator-postgres.test.ts tests/patches-postgres.test.ts tests/patches-mysql.test.ts tests/mysql.test.ts
 fi
+
+# The manual scenario owns its tables and leaves them behind. Always isolate it.
+"$runtime" exec "$pg_name" createdb -U postgres tgm_manual
+PG_DATABASE=tgm_manual corepack yarn vitest run tests/manual-postgres.test.ts

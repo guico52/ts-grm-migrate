@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { bindConstraintNames } from '../src/checkpoints';
+import { type DataJob, runBatches } from '../src/data';
 import { MysqlDdlGenerator, SchemaDiffer } from '../src/ddl-entry';
 import { splitOracleSql } from '../src/executor/oracle';
 import { assessImpact } from '../src/planner';
@@ -38,6 +39,40 @@ for (const dialect of ['postgres', 'mysql', 'mssql', 'oracle'] as const) {
         async ({ executor: db, introspector, ddl }) => {
           const sql = async (s: string) => db.query(s);
           const tables = async () => (await introspector.introspect()).tables;
+          await sql(
+            'create table tgm_progress(job_id varchar(80) primary key,digest varchar(64) not null,position_value decimal(18,0) not null,finished int not null)',
+          );
+          await sql('create table data_log(n int)');
+          const job: DataJob = {
+            id: 'resume',
+            digest: 'b'.repeat(64),
+            limit: 2,
+            batch: async (tx, cursor) => {
+              if (cursor === 1) return null;
+              await tx.query('insert into data_log values(1)');
+              return 1;
+            },
+          };
+          const unlock = await db.acquireMigrationLock('probe');
+          try {
+            await expect(
+              runBatches(db, dialect, {
+                ...job,
+                batch: async (tx) => {
+                  await tx.query('insert into data_log values(0)');
+                  throw new Error('interrupted');
+                },
+              }),
+            ).rejects.toThrow();
+            expect((await sql('select * from data_log')).rows).toHaveLength(0);
+            expect(await runBatches(db, dialect, job)).toMatchObject({ done: true, cursor: 1 });
+            expect((await runBatches(db, dialect, job)).batches).toBe(0);
+            expect((await sql('select * from data_log')).rows).toHaveLength(1);
+          } finally {
+            await unlock();
+          }
+          await sql('drop table data_log');
+          await sql('drop table tgm_progress');
           // Use deliberately non-alphabetical key order to catch catalog sorting errors.
           await sql(
             'create table pair_parent (z int not null, a int not null, constraint pk_pair primary key (z,a), constraint ck_pair check (a > 0))',

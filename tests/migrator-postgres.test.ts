@@ -1,3 +1,4 @@
+import { fromSnapshot, toSnapshot } from '../src/snapshot';
 /**
  * Migrator 端到端集成测试 —— **需要真实数据库**，无 PG_HOST 时整体跳过。
  *
@@ -314,6 +315,19 @@ describePg('Migrator 集成（真实数据库）', () => {
       const { SchemaDiffer } = await import('../src/differ');
       expect(new SchemaDiffer().diff(actual, target).changes).toEqual([]);
       await executor.query('create index special_idx on roundtrip(lower("TYPE"))');
+      const indexed = await new PostgresIntrospector({
+        query: executor,
+        schema: TEST_SCHEMA,
+      }).introspect();
+      expect(indexed.tables[0]!.indexes[0]).toMatchObject({
+        columns: [],
+        expression: expect.stringContaining('lower'),
+      });
+      expect(new SchemaDiffer().diff(indexed, fromSnapshot(toSnapshot(indexed))).changes).toEqual(
+        [],
+      );
+      await executor.query('drop index special_idx');
+      await executor.query('create index mixed_idx on roundtrip(lower("TYPE"), v)');
       const special = await new PostgresIntrospector({
         query: executor,
         schema: TEST_SCHEMA,

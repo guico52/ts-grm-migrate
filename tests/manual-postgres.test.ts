@@ -112,6 +112,7 @@ function nextVersionSchema(base: Schema): Schema {
       if (t.name === 'author') {
         return clone(t, {
           columns: [...t.columns, makeColumn('email', 'text', true)],
+          indexesManaged: true,
           indexes: [
             { name: 'author_name_idx', columns: ['name'], unique: false, predicate: undefined },
           ],
