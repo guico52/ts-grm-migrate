@@ -663,3 +663,23 @@ it('deploys only the missing sibling with a verified non-prefix plan and rolls b
   ]);
   expect((await cli('diff')).appliedHead).toBe('right');
 });
+
+it('starts twice from the same image, skips applied files and blocks startup on drift or changed history', async () => {
+  const { migrateOnStart } = await import('../src/index');
+  await cli('generate', '-n', 'initial');
+  const plan = path.join(root, 'startup.json');
+  const { digest } = await cli('plan', '--pending', '--out', plan);
+  await cli('verify', '--target', 'memory', '--plan', plan);
+  const start = () =>
+    migrateOnStart({ config, requirePlan: `${plan}.verified.json`, acceptRisk: digest });
+  expect((await start()).applied).toHaveLength(1);
+  expect(await start()).toMatchObject({ applied: [], skipped: 1 });
+  db.exec('create table extra(n int)');
+  await expect(start()).rejects.toThrow(/drift/i);
+  db.exec('drop table extra');
+  await writeFile(path.join(dir, 'z.sql'), 'select 1;');
+  await expect(start()).rejects.toThrow();
+  expect((await migrateOnStart({ config })).applied).toEqual(['z']);
+  await writeFile(path.join(dir, 'z.sql'), 'select 2;');
+  await expect(start()).rejects.toThrow();
+});

@@ -120,6 +120,7 @@ export {
   toSnapshot,
 } from './snapshot.js';
 export type { SqlQueryable } from './sql.js';
+export { migrateOnStart } from './startup.js';
 export type {
   AppliedMigration,
   MigrationFile,

@@ -195,3 +195,17 @@ CREATE TABLE tgm_progress (
 deploy、data、rollback 和 fleet 部署的 `--json` 输出耗时、锁等待毫秒数、已提交批次、迁移数及失败计数。fleet 按租户输出。将 `TGM_AUDIT_FILE` 指向制品外受保护的可写 NDJSON 路径，可记录这些操作及部署包执行。日志仅保留随机运行编号、时间、指标以及可用的计划摘要、风险确认状态和制品摘要。verified 表示计划已匹配，最终结果需查看结束记录。
 
 使用 `tgm audit --file /secure/runs.ndjson --json` 校验并脱敏导出。独立保存 head，再通过 `--digest SHA` 核对同一份日志。单靠 SHA-256 链无法发现尾部截断或整份替换。每次追加都会验证完整链，大日志请在执行间隙轮换。数据库提交和文件写入分开进行，只有开始记录或追加失败时，重试前应先核对数据库。
+
+### 后端在监听前执行迁移
+
+把迁移文件、快照、模型、配置、驱动及 ts-grm-migrate 一起放入后端运行镜像。应用入口在开始接收请求或启动消费者之前执行以下代码。
+
+```ts
+import { migrateOnStart } from 'ts-grm-migrate';
+
+const result = await migrateOnStart();
+console.log(result.applied, result.skipped);
+await app.listen(3000);
+```
+
+默认从当前工作目录加载配置。可传入 {cwd, config, requirePlan, acceptRisk}，config 为配置对象或路径。函数在锁内校验历史并部署待执行 SQL，自动关闭迁移连接。没有待执行文件时仍检查历史和最终模型差异，已消费的计划无需重新使用。失败或结构差异时抛错，不能吞掉异常继续启动，已提交的文件不会自动回退。只读镜像应将 lockPath 指到可写目录。多副本需使用数据库锁并为抢锁失败设置受控启动重试。应用账号不应长期持有 DDL 权限时，使用相同镜像的独立启动命令和短期迁移凭证。长时间回填放在启动流程之外。

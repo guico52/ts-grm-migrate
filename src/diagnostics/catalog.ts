@@ -100,6 +100,10 @@ export const diagnostics = {
     en: 'Review pending SQL before passing --accept-risk {0}.',
     'zh-CN': '请先审查待执行 SQL，再传入 --accept-risk {0}。',
   },
+  startup_drift: {
+    en: 'Schema drift after startup deployment. Inspect committed history and database before retrying.',
+    'zh-CN': '启动迁移后存在结构差异，请先检查已提交历史和数据库再重试。',
+  },
   plan_drift: {
     en: 'Database differs from the applied snapshot. Inspect tgm diff before deployment.',
     'zh-CN': '数据库与已应用快照不符。请先运行 tgm diff 核对。',
