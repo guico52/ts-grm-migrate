@@ -5,6 +5,7 @@ import { bindConstraintNames, checkpoint, publishCheckpoint } from './checkpoint
 import type { Report } from './cli/json.js';
 import type { MigrateConfig } from './config.js';
 import { progressSQL } from './data.js';
+import { dependencyGraph } from './dependencies.js';
 import { diagnostic } from './diagnostics/error.js';
 import { SchemaDiffer } from './differ.js';
 import { draftBase, loadDraft, saveDraft, withDraftFiles } from './drafts.js';
@@ -58,6 +59,8 @@ export const workflowCommands = [
   'review',
   'ci',
   'graph',
+  'heads',
+  'join',
   'transition',
   'squash',
   'bundle',
@@ -94,6 +97,8 @@ export async function workflow(
     reverse: ['target', 'write'],
     review: [],
     ci: ['target', 'accept-risk'],
+    heads: [],
+    join: ['name'],
     transition: ['other', 'preview'],
     squash: ['through', 'out', 'preview', 'mode', 'target'],
     bundle: ['plan', 'out', 'offline', 'sign-key', 'format', 'accept-risk'],
@@ -126,6 +131,33 @@ export async function workflow(
     if (base !== undefined && (!flags.has('preview') || typeof base !== 'string'))
       throw diagnostic('flow_workflow_8');
     const { files, points } = await store.loadHistory(base);
+    const graphInfo = dependencyGraph(files);
+    if (command === 'heads') {
+      const summary = {
+        version: 1,
+        heads: graphInfo.heads,
+        parents: Object.fromEntries(graphInfo.parents),
+      };
+      log(JSON.stringify(summary));
+      report?.({ summary });
+      return 0;
+    }
+    if (command === 'join') {
+      if (graphInfo.heads.length < 2 || flags.get('name') === true) throw diagnostic('dag_invalid');
+      const id = nextMigrationId(files, String(flags.get('name') ?? 'join'));
+      const sql = `-- tgm-parents-v1 ${JSON.stringify(graphInfo.heads)}\nselect 1${dialect === 'oracle' ? ' from dual' : ''};\n`;
+      await store.write({ id, sortKey: id, sql, checksum: checksumOf(sql) });
+      log(id);
+      report?.({ summary: { migrationId: id, parents: graphInfo.heads } });
+      return 0;
+    }
+    if (
+      graphInfo.heads.length > 1 &&
+      ['generate', 'create', 'finalize', 'reverse', 'verify', 'ci'].includes(command)
+    )
+      throw diagnostic('dag_invalid');
+    if (graphInfo.explicit && ['squash', 'rebase', 'conflicts'].includes(command))
+      throw diagnostic('dag_invalid');
     if (command === 'conflicts' || command === 'rebase') {
       const summary = await branchPlan(
         config,

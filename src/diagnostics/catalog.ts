@@ -8,6 +8,14 @@ export const diagnostics = {
     en: 'Check phase order, before/after assertions and the backfill job.',
     'zh-CN': '请检查阶段顺序、前后断言及回填任务。',
   },
+  dag_invalid: {
+    en: 'Invalid dependency graph. Check parents, cycles and unmerged heads.',
+    'zh-CN': '请检查迁移父节点、循环或尚未合并的分支。',
+  },
+  dag_prefix: {
+    en: 'This operation needs a linear applied prefix. Reconcile the branches first.',
+    'zh-CN': '此操作需要连续前缀，请先合并已应用的分支。',
+  },
   report_path: {
     en: 'Use a new .html graph or .sarif report path.',
     'zh-CN': '请指定新的 .html 图表或 .sarif 报告路径。',

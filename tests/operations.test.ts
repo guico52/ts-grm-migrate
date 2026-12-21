@@ -439,3 +439,47 @@ it('persists ordered composite UUID keys atomically across concurrent retries', 
   expect((await go()).done).toBe(true);
   expect(db.prepare('select n from visited order by n').pluck().all()).toEqual([1, 2, 3]);
 });
+it('joins two deployed heads, applying only the missing sibling on each database', async () => {
+  const source = await readFile(config, 'utf8');
+  const a = config,
+    b = path.join(root, 'b.mjs');
+  await writeFile(b, source.replace('db.sqlite', 'other.sqlite'));
+  const base = 'create table work(id int primary key)';
+  const branches = ['001', '002'].map((id, i) => ({
+    file: path.join(dir, `${id}.sql`),
+    sql: `-- tgm-parents-v1 ["000"]\ninsert into work values(${i + 1});`,
+  }));
+  await writeFile(path.join(dir, '000.sql'), base);
+  await writeFile(branches[0]!.file, branches[0]!.sql);
+  expect((await cli('deploy')).applied).toEqual(['000', '001']);
+  await rm(branches[0]!.file);
+  config = b;
+  await writeFile(branches[1]!.file, branches[1]!.sql);
+  expect((await cli('deploy')).applied).toEqual(['000', '002']);
+  await writeFile(branches[0]!.file, branches[0]!.sql);
+  expect((await cli('heads')).heads).toEqual(['001', '002']);
+  expect((await cli('deploy')).diagnostic).toBe('dag_invalid');
+  const join = await cli('join');
+  expect(join.parents).toEqual(['001', '002']);
+  expect((await cli('deploy')).applied).toEqual(['001', join.migrationId]);
+  config = a;
+  expect((await cli('deploy')).applied).toEqual(['002', join.migrationId]);
+  expect((await cli('deploy')).applied).toEqual([]);
+  const other = new Database(path.join(root, 'other.sqlite'));
+  try {
+    for (const conn of [db, other])
+      expect(conn.prepare('select id from work order by id').pluck().all()).toEqual([1, 2]);
+  } finally {
+    other.close();
+  }
+});
+it('sorts explicit dependencies and rejects cycles and absent parents', async () => {
+  const add = (id: string, p: string) =>
+    writeFile(path.join(dir, `${id}.sql`), `-- tgm-parents-v1 ${p}\nselect 1;`);
+  await add('a', '["b"]');
+  expect((await cli('heads')).ok).toBe(false);
+  await add('b', '["a"]');
+  expect((await cli('heads')).ok).toBe(false);
+  await add('b', '[]');
+  expect((await cli('deploy')).applied).toEqual(['b', 'a']);
+});

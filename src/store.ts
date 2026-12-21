@@ -16,6 +16,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { readCheckpoints } from './checkpoints.js';
 import { quoteIdentifier } from './ddl.js';
+import { dependencyGraph } from './dependencies.js';
 import { asError, diagnostic } from './diagnostics/error.js';
 import type { DialectName } from './dialect.js';
 import type { SqlExecutor } from './executor.js';
@@ -147,7 +148,8 @@ export class FileMigrationStore implements MigrationFileStore {
       )
         throw diagnostic('flow_store_2', name);
     files.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    return { files, points: await readCheckpoints(this._dir, files, this._dialect) };
+    const ordered = dependencyGraph(files).files;
+    return { files: ordered, points: await readCheckpoints(this._dir, ordered, this._dialect) };
   }
 
   async write(file: MigrationFile): Promise<void> {

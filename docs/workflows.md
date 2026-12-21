@@ -169,3 +169,7 @@ Use `create -n progress --progress-table --keys` or add nullable position_key va
 Build `bundle --plan review.json.verified.json --out artifact --offline --sign-key /secure/private.pem` on a trusted matching OS, architecture and libc. npm installs at build time. The artifact includes Node, dependencies, a Dockerfile, a compact sbom.json and detached Ed25519 signature. Verify with an external trusted `tgm attest --dir artifact --public-key /trusted/public.pem --json` and independently trusted public key before executing anything. Use its bundleDigest as TGM_BUNDLE_SHA. Run ./node deploy.mjs in a read-only artifact with writable temp storage. Keep the private key outside. Verify ordinary bundles before npm ci.
 
 PostgreSQL supports `bundle --format sql --plan review.json.verified.json --accept-risk DIGEST --out migrate.sql` for trusted transactional linear SQL. Review all history. Scripts serialize deployment and reject inconsistent prefixes. Policies, squashes and nontransactional indexes are excluded. Run diff separately.
+
+### Dependency branches
+
+Before deploying a SQL branch, put `-- tgm-parents-v1 ["001"]` on its first line. An empty array starts a root. Inspect heads, review compatibility and create a join with `join -n merge`. Deployment rejects multiple heads and invalid graphs and applies missing nodes in topological order. Only declared SQL branches can join. Do not edit published checksums or linear snapshots. Operations requiring a linear applied prefix reject divergent deployments. Verify the merged snapshot afterwards.

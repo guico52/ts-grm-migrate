@@ -6,6 +6,7 @@ const en = {
 Usage: tgm <command> [options]
 
 Commands:
+  heads | join [-n name]       List dependency heads or create a merge migration
   catalog --schemas A,B        Inspect native objects
   reverse [--target METHOD --write]   Assess and verify rollback for the latest migration
   review                       Check SQL and snapshot against models offline
@@ -155,6 +156,7 @@ const zhCN = {
 用法: tgm <命令> [选项]
 
 命令:
+  heads | join [-n name]       列出分支顶点或生成合并迁移
   catalog --schemas A,B        读取各命名空间的原生对象
   reverse [--target METHOD --write]   分析并验证末尾迁移的反向 SQL
   review                       离线审查 SQL、快照和模型

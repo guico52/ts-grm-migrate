@@ -2,6 +2,7 @@ import { validateAllowDropTables } from './config.js';
 import { type DataJob, replayRequirements, requireData, runBatches } from './data.js';
 import { SqliteDdlGenerator } from './ddl/sqlite.js';
 import type { DdlGenerator } from './ddl.js';
+import { assertLinearPrefix, dependencyGraph } from './dependencies.js';
 import { asError, DiagnosticAggregateError, diagnostic, formatError } from './diagnostics/error.js';
 import type { Diff } from './diff/types.js';
 import { SchemaDiffer } from './differ.js';
@@ -222,6 +223,7 @@ export class Migrator {
   async rollback(options: RollbackOptions) {
     return this._withLocks(false, async () => {
       const { files, applied } = await this._validatedHistory();
+      assertLinearPrefix(files, applied);
       const plan = await rollbackPlan(
         this._options.migrationsDir,
         this._options.ddl.dialect,
@@ -238,7 +240,9 @@ export class Migrator {
     preflight?: (files: readonly MigrationFile[], applied: number) => Promise<void>,
   ): Promise<DeployResult> {
     return await this._withLocks(!preflight, async () => {
-      const { files, pending } = await this._validatedHistory();
+      const { files, pending, applied } = await this._validatedHistory();
+      if (dependencyGraph(files).heads.length > 1) throw diagnostic('dag_invalid');
+      if (preflight) assertLinearPrefix(files, applied);
       checkPhases(files.map((f) => filePolicy(f.sql, this._options.ddl.dialect)));
       const jobs = new Map<string, string>();
       for (const file of files) {
@@ -328,7 +332,10 @@ export class Migrator {
   /** Validate the same history snapshot used by deploy, without locks or writes. */
   async validate(expected?: readonly MigrationFile[]): Promise<MigrationStatus> {
     const { files, applied, pending } = await this._validatedHistory();
-    if (expected) assertFiles(expected, files);
+    if (expected) {
+      assertFiles(expected, files);
+      assertLinearPrefix(files, applied);
+    }
     return this._status(applied, pending);
   }
 
@@ -420,6 +427,17 @@ export class Migrator {
       throw diagnostic('migrator_5', missing.map((m) => m.id).join(', '));
     }
 
+    const graph = dependencyGraph(files);
+    if (graph.explicit) {
+      for (const row of applied)
+        if (graph.parents.get(row.id)?.some((p) => !appliedById.has(p)))
+          throw diagnostic('dag_invalid');
+      return {
+        files: graph.files,
+        applied,
+        pending: graph.files.filter((f) => !appliedById.has(f.id)),
+      };
+    }
     let gap: string | undefined;
     for (const file of files) {
       if (!appliedById.has(file.id)) gap ??= file.id;

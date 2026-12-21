@@ -173,3 +173,7 @@ CREATE TABLE tgm_progress (
 在与目标 OS、架构、libc 匹配的可信构建机上使用 `bundle --plan review.json.verified.json --out artifact --offline --sign-key /secure/private.pem`。构建需 npm 和网络，制品包含 Node、依赖、Dockerfile、简版 sbom.json 及 Ed25519 分离签名。Linux 可预载 node:24-bookworm-slim 后离线构建。使用外部可信安装的 `tgm attest --dir artifact --public-key /trusted/public.pem --json`，从独立可信渠道取得公钥。验签成功后将返回的 bundleDigest 设置为 TGM_BUNDLE_SHA，按原部署约定配置环境，在只读制品目录运行 ./node deploy.mjs。临时目录需可写。私钥不要放入制品，签名不替代人工风险审批。普通包在 npm ci 前验签。
 
 仅 PostgreSQL 可用 `bundle --format sql --plan review.json.verified.json --accept-risk DIGEST --out migrate.sql`。完整审核全部历史后使用，限定单事务可执行的可信线性 SQL，不支持策略头、压缩历史及事务外索引。脚本锁定目标、拒绝历史缺口与摘要变化，不执行模型对账，另跑 diff。
+
+### 分支依赖
+
+线性 SQL 不变。计划分叉时，在每个新分支 SQL 第一行写 `-- tgm-parents-v1 ["001"]`，数组列出父迁移，空数组表示根。标记属于摘要，禁止改写已部署文件。用 heads 查看父图，join -n merge 生成引用所有顶点的汇合文件。先检查分支 SQL 能否共存。工具检查缺失父节点、重复、环与拓扑顺序，不能判断业务冲突。普通 deploy 只执行缺失节点。非连续已应用集合禁止使用依赖前缀的审批、回退和 diff。此流程针对预先声明依赖的 SQL 分支，不能改写已发布的线性快照链。汇合后重新验证快照。
