@@ -443,7 +443,13 @@ export async function workflow(
           command === 'preflight' ? from : undefined,
         );
         if (runtime) await inspectRisks(risks, runtime.executor);
-        if (command === 'preflight') {
+        if (command === 'preflight' && runtime) {
+          const { applied: history } = await runtime.migrator.validate(files);
+          const reviews = historyState(
+            files,
+            history.map((a) => a.id),
+          ).pending.map((f) => reviewFile(f, dialect));
+          const reviewRequired = reviews.filter((r) => r.requiresReview).length;
           const checks = risks.map(({ table, level, count, message }) => ({
             table,
             level,
@@ -452,12 +458,14 @@ export async function workflow(
           }));
           const summary = {
             checks,
+            reviews,
+            reviewRequired,
             blocked: checks.filter((r) => r.level === 'blocked').length,
             unknown: checks.filter((r) => r.level === 'unknown').length,
           };
           log(JSON.stringify(summary));
           report?.({ summary, reason: 'risk' });
-          return checks.some((r) => r.level !== 'clear') ? 1 : 0;
+          return reviewRequired || checks.some((r) => r.level !== 'clear') ? 1 : 0;
         }
         const impacts = await assessImpact(
           diff,

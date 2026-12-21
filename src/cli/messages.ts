@@ -6,7 +6,7 @@ const en = {
 Usage: tgm <command> [options]
 
 Commands:
-  preflight                    Inspect existing data against the target model
+  preflight                    Check existing data and review pending SQL
   fleet --tenants A,B [--concurrency N]   Compare, or deploy with --require-plan
   heads | join [-n name]       List dependency heads or create a merge migration
   catalog --schemas A,B        Inspect native objects
@@ -159,7 +159,7 @@ const zhCN = {
 用法: tgm <命令> [选项]
 
 命令:
-  preflight                    只读检查存量数据与目标模型的兼容性
+  preflight                    只读检查存量数据与目标模型的兼容性，审查待执行 SQL
   fleet --tenants A,B [--concurrency N]   环境对账，加 --require-plan 灰度部署
   heads | join [-n name]       列出分支顶点或生成合并迁移
   catalog --schemas A,B        读取各命名空间的原生对象

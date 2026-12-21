@@ -692,3 +692,22 @@ it('preflights existing rows without deploying or exposing SQL', async () => {
   await cli('deploy');
   expect((await cli('preflight')).ok).toBe(true);
 });
+
+it('reviews only pending SQL even with no model delta and validates applied checksums', async () => {
+  await cli('generate', '-n', 'base');
+  await cli('deploy');
+  const file = path.join(dir, 'z.sql');
+  await writeFile(file, '-- sensitive-value\nDELETE FROM AUTHOR;\nselect 1;');
+  const check = await cli('preflight');
+  expect(check).toMatchObject({
+    ok: false,
+    checks: [],
+    reviewRequired: 1,
+    reviews: [{ id: 'z', lines: [2, 3], statements: ['data-change', 'unknown'] }],
+  });
+  expect(JSON.stringify(check)).not.toContain('sensitive-value');
+  expect((await cli('deploy')).applied).toEqual(['z']);
+  expect(await cli('preflight')).toMatchObject({ ok: true, reviews: [], reviewRequired: 0 });
+  await writeFile(file, 'select 2;');
+  expect(await cli('preflight')).toMatchObject({ ok: false, reason: 'history_error' });
+});
