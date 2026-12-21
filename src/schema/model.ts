@@ -32,6 +32,7 @@ export interface Schema {
 
 /** 表：只保留 migrate 需要的结构字段（上游 TableDef 的结构镜像） */
 export interface Table {
+  readonly tableRename?: { migration: string; from: string };
   readonly name: string;
   readonly columns: ReadonlyArray<Column>;
   readonly constraints: ReadonlyArray<Constraint>;

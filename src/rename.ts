@@ -70,7 +70,9 @@ export async function renameSchema(
       const local = table === t.name;
       if (
         local &&
-        (t.constraints.some((c) => c.kind === 'CHECK') || t.indexes.some((i) => i.predicate))
+        (t.constraints.some((c) => c.kind === 'CHECK') ||
+          t.indexes.some((i) => i.predicate || i.expression || i.unsupported) ||
+          t.columns.some((c) => c.generated))
       )
         throw diagnostic('flow_rename_3');
       return {
@@ -129,4 +131,17 @@ export async function renameSchema(
     }
   }
   return { from: { tables }, sql, renamedTables, applied };
+}
+
+export function relationRenames(
+  tables: Record<string, { from?: string; columns?: Record<string, string> }>,
+): Rename[] {
+  return [
+    ...Object.entries(tables).flatMap(([to, t]) =>
+      t.from === undefined ? [] : [{ from: t.from, to }],
+    ),
+    ...Object.entries(tables).flatMap(([table, t]) =>
+      Object.entries(t.columns ?? {}).map(([to, from]) => ({ table, from, to })),
+    ),
+  ];
 }

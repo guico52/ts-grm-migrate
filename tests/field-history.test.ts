@@ -47,6 +47,9 @@ it('preserves data, identity and consumed hints across generation, reuse and con
       'utf8',
     );
     expect(sql).toMatch(/rename column "OLD_NAME" to "DISPLAY_NAME"/i);
+    expect(cli('reverse', '--target', 'memory')).toMatchObject({
+      verified: true,
+    });
     expect(sql).not.toMatch(/drop column/i);
     expect(cli('generate').changed).toBe(false);
     await model("displayName=prop.str(30).renameFrom('oldName');oldName=prop.str(30).nullable();");

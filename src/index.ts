@@ -96,6 +96,7 @@ export {
 } from './native-objects.js';
 export { inspectRisks, planRisks, type Risk } from './planner.js';
 export { StartupMigrationError } from './recovery.js';
+export { type Rename, relationRenames } from './rename.js';
 export { checkRollingCompatibility, type RollingPolicy, rollingPlan } from './rolling.js';
 export { type RolloutGroup, rollout } from './rollout.js';
 export type { Runtime, RuntimeOptions } from './runtime.js';

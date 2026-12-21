@@ -103,6 +103,12 @@ export function isSchema(value: unknown): value is Schema {
 
 function isTable(value: unknown): boolean {
   if (!isRecord(value)) return false;
+  const moved = value.tableRename;
+  if (
+    moved !== undefined &&
+    (!isRecord(moved) || !isString(moved.migration) || !isString(moved.from))
+  )
+    return false;
   const { name, columns, constraints, indexes } = value;
   if (!isString(name)) return false;
   if (!Array.isArray(columns) || !columns.every(isColumn)) return false;

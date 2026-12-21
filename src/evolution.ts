@@ -8,6 +8,7 @@ import { SchemaDiffer } from './differ.js';
 import { withDraftFiles } from './drafts.js';
 import { toSqlFile } from './migrator.js';
 import { ownership } from './ownership.js';
+import { type Rename, renameSchema } from './rename.js';
 import { replayTarget } from './replay.js';
 import { offlineTools } from './runtime.js';
 import { sqlTokens } from './schema/checks.js';
@@ -15,7 +16,7 @@ import type { Schema } from './schema/model.js';
 import type { SqlQueryable } from './sql.js';
 import { DEFAULT_HISTORY_TABLE, type MigrationFile } from './store.js';
 
-export function reversible(diff: Diff, generated: boolean) {
+export function reversible(diff: Diff, generated: boolean, renamed = false) {
   const reasons = new Set<string>();
   if (!generated) reasons.add('unverified-sql');
   for (const c of diff.changes) {
@@ -23,12 +24,19 @@ export function reversible(diff: Diff, generated: boolean) {
       reasons.add(c.kind);
       continue;
     }
-    for (const col of c.columns) reasons.add(col.kind);
+    for (const col of c.columns)
+      if (
+        col.kind !== 'ALTER_COLUMN' ||
+        col.type !== undefined ||
+        col.nullable !== undefined ||
+        col.autoIncrement !== undefined
+      )
+        reasons.add(col.kind);
     for (const k of c.constraints) if (k.kind === 'DROP_CONSTRAINT') reasons.add(k.kind);
     for (const i of c.indexes)
       if (i.index.unique || i.index.expression || i.index.unsupported) reasons.add('special-index');
   }
-  if (!diff.changes.length) reasons.add('no-structural-diff');
+  if (!diff.changes.length && !renamed) reasons.add('no-structural-diff');
   const auto = !reasons.size;
   return {
     schema: auto ? 'reversible' : 'manual',
@@ -62,8 +70,22 @@ export async function reverse(
     if (write) throw diagnostic('reverse_manual');
     return reversible({ changes: [], destructive: [] }, false);
   }
-  const forward = differ.diff(from, to);
-  const report = reversible(forward, toSqlFile(ddl.statements(forward, { from, to })) === head.sql);
+  const moves: Rename[] = [];
+  for (const t of to.tables)
+    if (t.tableRename?.migration === head.id) moves.push({ from: t.tableRename.from, to: t.name });
+  for (const t of to.tables)
+    for (const c of t.columns) {
+      const last = c.renames?.at(-1);
+      if (last?.migration === head.id && last.from && last.from !== c.name)
+        moves.push({ table: t.name, from: last.from, to: c.name });
+    }
+  const mapped = await renameSchema(from, to, dialect, moves, false, config.schema);
+  const forward = differ.diff(mapped.from, to);
+  const report = reversible(
+    forward,
+    toSqlFile([...mapped.sql, ...ddl.statements(forward, { from: mapped.from, to })]) === head.sql,
+    !!mapped.sql.length,
+  );
   if (report.manual || !target) {
     if (write) throw diagnostic('reverse_manual');
     return { ...report, verified: false };
@@ -76,8 +98,17 @@ export async function reverse(
   const restore = {
     tables: from.tables.map((t) => ({ ...t, indexesManaged: true, managedIndexNames: undefined })),
   };
-  const backwards = differ.diff(to, restore);
-  const sql = toSqlFile(ddl.statements(backwards, { from: to, to: restore }));
+  const inverse = moves.map((m) => ({
+    table: m.table ? (moves.find((r) => !r.table && r.to === m.table)?.from ?? m.table) : undefined,
+    from: m.to,
+    to: m.from,
+  }));
+  const undone = await renameSchema(to, restore, dialect, inverse, false, config.schema);
+  const backwards = differ.diff(undone.from, restore);
+  const sql = toSqlFile([
+    ...undone.sql,
+    ...ddl.statements(backwards, { from: undone.from, to: restore }),
+  ]);
   if (!sql.trim()) throw diagnostic('reverse_manual');
   await withDraftFiles(files, async (migrationsDir) =>
     replayTarget(

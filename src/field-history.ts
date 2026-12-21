@@ -21,9 +21,12 @@ function unique(mappings: readonly Rename[]) {
 
 // Resolve logical names only through a known revision, never a naming heuristic.
 export function fieldRenames(source: Schema, target: Schema, configured: readonly Rename[]) {
-  const result = [...configured];
+  const result = [...configured].sort((a, b) => Number(!!a.table) - Number(!!b.table));
   for (const table of target.tables) {
-    const existing = source.tables.find((t) => t.name === table.name);
+    const before = result.find((m) => !m.table && m.to === table.name)?.from;
+    const existing =
+      source.tables.find((t) => t.name === before) ??
+      source.tables.find((t) => t.name === table.name);
     if (!existing) continue;
     for (const column of table.columns) {
       const hint = column.renameFrom;
@@ -56,12 +59,16 @@ export function recordFields(
         (t) =>
           t.name === (mappings.find((m) => !m.table && m.to === table.name)?.from ?? table.name),
       );
+      const moved = mappings.find(
+        (m) => !m.table && m.to === table.name && m.from === previous?.name,
+      );
       return {
         ...table,
+        ...(moved ? { tableRename: { migration: id, from: moved.from } } : {}),
         columns: table.columns.map((column) => {
           const mapping = mappings.find((m) => m.table === table.name && m.to === column.name);
           const old = previous?.columns.find((c) => c.name === (mapping?.from ?? column.name));
-          if (!column.property && !column.renameFrom && !old?.fieldId) return column;
+          if (!mapping && !column.property && !column.renameFrom && !old?.fieldId) return column;
           const fieldId = old?.fieldId ?? checksumOf(JSON.stringify([id, table.name, column.name]));
           const renames = [...(old?.renames ?? [])];
           const hint = column.renameFrom;
