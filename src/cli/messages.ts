@@ -6,6 +6,7 @@ const en = {
 Usage: tgm <command> [options]
 
 Commands:
+  generate --intents FILE      Order explicit SQL changes around generated DDL
   rehearse --through ID --fixture FILE --assert FILE --target METHOD   Test an upgrade with sample data
   preflight                    Check existing data and review pending SQL
   fleet --tenants A,B [--concurrency N]   Compare, or deploy with --require-plan
@@ -160,6 +161,7 @@ const zhCN = {
 用法: tgm <命令> [选项]
 
 命令:
+  generate --intents FILE      在生成的 DDL 前后按依赖编排显式 SQL
   rehearse --through ID --fixture FILE --assert FILE --target METHOD   用样本数据演练升级
   preflight                    只读检查存量数据与目标模型的兼容性，审查待执行 SQL
   fleet --tenants A,B [--concurrency N]   环境对账，加 --require-plan 灰度部署

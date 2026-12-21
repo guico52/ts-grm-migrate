@@ -112,7 +112,7 @@ export async function workflow(
     rebase: ['other', 'unpublished', 'target'],
     pull: ['strategy', 'split', 'tables', 'schema', 'out', 'write', 'merge'],
     verify: ['target', 'init-snapshot', 'plan'],
-    generate: ['name', 'preview', 'from', 'interactive', 'draft'],
+    generate: ['intents', 'name', 'preview', 'from', 'interactive', 'draft'],
     finalize: ['id', 'target'],
     plan: ['offline', 'pending', 'out', 'online'],
     lint: ['sarif'],
@@ -563,12 +563,22 @@ export async function workflow(
       protect(diff, renamedTables);
       if (diff.changes.some((c) => c.kind === 'DROP_TABLE') && !config.allowDropTables)
         throw diagnostic('flow_workflow_10');
-      if (!diff.changes.length && !renames.length) {
+      if (flags.has('intents') && (flags.has('draft') || flags.has('from')))
+        throw diagnostic('intent_invalid');
+      const { planIntents } = await import('./intents.js');
+      const intents = await planIntents(cwd, flags.get('intents'), files);
+      if (intents.ids.length) report?.({ summary: { intents: intents.ids } });
+      if (!diff.changes.length && !renames.length && !intents.ids.length) {
         report?.({ summary: { changed: false } });
         log('No model changes.');
         return 0;
       }
-      const sql = toSqlFile([...renames, ...ddl.statements(diff, { from, to })]);
+      const sql = toSqlFile([
+        ...intents.before,
+        ...renames,
+        ...ddl.statements(diff, { from, to }),
+        ...intents.after,
+      ]);
       if (!sql.trim()) throw diagnostic('flow_workflow_11');
       report?.({ summary: { changed: true, checksum: checksumOf(sql) } });
       if (flags.has('preview')) {

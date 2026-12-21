@@ -1143,3 +1143,38 @@ it('plans a staged rename and requires an explicit expansion checksum during a r
     },
   });
 });
+
+it('orders immutable data intents across generation and refuses duplicate edits and cycles', async () => {
+  const file = path.join(root, 'changes.json');
+  const save = (changes: unknown[]) => writeFile(file, JSON.stringify({ version: 1, changes }));
+  const generate = () => cli('generate', '--intents', file);
+  const seed = { id: 'seed', phase: 'after', sql: "insert into AUTHOR(ID,NAME) values(1,'old');" };
+  const change = {
+    id: 'fill',
+    phase: 'after',
+    dependsOn: ['seed'],
+    sql: "update AUTHOR set NAME='kept' where ID=1;",
+  };
+  await save([change, seed]);
+  expect(await generate()).toMatchObject({ intents: ['seed', 'fill'], changed: true });
+  expect((await generate()).changed).toBe(false);
+  await save([{ ...seed, sql: 'select 1;' }]);
+  expect((await generate()).diagnostic).toBe('intent_invalid');
+  await save([
+    { ...change, id: 'a', dependsOn: ['b'] },
+    { ...change, id: 'b', dependsOn: ['a'] },
+  ]);
+  expect((await generate()).diagnostic).toBe('intent_invalid');
+  await save([
+    {
+      id: 'age',
+      phase: 'before',
+      sql: 'update AUTHOR set AGE=42 where ID=1;',
+      dependsOn: ['fill'],
+    },
+  ]);
+  expect(await generate()).toMatchObject({ intents: ['age'] });
+  expect((await cli('verify', '--target', 'memory')).ok).toBe(true);
+  expect((await cli('deploy')).applied).toHaveLength(2);
+  expect(db.prepare('select NAME,AGE from AUTHOR').get()).toEqual({ NAME: 'kept', AGE: 42 });
+});
