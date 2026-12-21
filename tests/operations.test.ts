@@ -1012,3 +1012,34 @@ it('tracks incomplete runs, external audit delivery and partial versus uncertain
     vi.unstubAllEnvs();
   }
 });
+it('serializes startup replicas, rereads history and bounds contention without retrying SQL', async () => {
+  const { migrateOnStart } = await import('../src/index');
+  const { acquireProcessLock } = await import('../src/lock');
+  await cli('generate', '-n', 'base');
+  const held = await acquireProcessLock(path.join(root, 'lock'));
+  try {
+    await expect(migrateOnStart({ config, lockRetries: 1 })).rejects.toMatchObject({
+      key: 'lock_busy',
+    });
+    await expect(migrateOnStart({ config, lockRetries: -1 })).rejects.toMatchObject({
+      key: 'lock_retries',
+    });
+  } finally {
+    await held.release();
+  }
+  const settings = JSON.parse((await readFile(config, 'utf8')).slice('export default '.length));
+  const results = await Promise.all(
+    [1, 2, 3].map((i) =>
+      migrateOnStart({
+        config: { ...settings, lockPath: path.join(root, `replica${i}`) },
+        lockRetries: 5,
+      }),
+    ),
+  );
+  expect(results.map((r) => r.applied.length).sort()).toEqual([0, 0, 1]);
+  const probe = vi.fn(async () => false);
+  await expect(
+    migrateOnStart({ config, lockRetries: 3, verifyTarget: probe }),
+  ).rejects.toMatchObject({ key: 'startup_target' });
+  expect(probe).toHaveBeenCalledTimes(1);
+});

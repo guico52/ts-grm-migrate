@@ -63,7 +63,7 @@ export class SqlServerSqlExecutor implements SqlExecutor {
       [name, this._lockTimeoutMs],
     );
     if (rows[0]?.result == null || Number(rows[0].result) < 0)
-      throw diagnostic('executor_sqlserver_4');
+      throw diagnostic('executor_sqlserver_4', Number(rows[0]?.result));
     this._lockHeld = true;
     return async () => {
       if (!this._lockHeld) return;

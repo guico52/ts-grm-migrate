@@ -10,7 +10,7 @@ import type { SchemaDrift } from './drift.js';
 import { describeDiff } from './drift.js';
 import { isConfirmedRollback, type SqlExecutor } from './executor.js';
 import type { Introspector } from './introspector.js';
-import { acquireProcessLock } from './lock.js';
+import { acquireProcessLock, waitForLock } from './lock.js';
 import { assertFiles } from './manifest.js';
 import { assertQuery, checkPhases, filePolicy } from './policy.js';
 /**
@@ -84,6 +84,7 @@ export interface MigratorOptions extends WriteGuards {
   /** 进程锁文件路径（通常在项目根） */
   readonly lockPath: string;
   /** 数据库 advisory lock 的 key；默认使用固定资源名，由执行器限定数据库/schema */
+  readonly lockRetries?: number;
   readonly lockKey?: string;
   /**
    * 破坏性变更的确认钩子。返回 false 则中止（抛 `MigrationAbortedError`）。
@@ -589,7 +590,7 @@ export class Migrator {
     const timed = async <T>(acquire: () => Promise<T>) => {
       const start = performance.now();
       try {
-        return await acquire();
+        return await waitForLock(acquire, this._options.lockRetries ?? 0);
       } finally {
         if (this._options.metrics)
           this._options.metrics.lockWaitMs += Math.round(performance.now() - start);

@@ -10,6 +10,7 @@ import { deploymentGuard } from './workflow.js';
 export async function migrateOnStart(
   options: {
     cwd?: string;
+    lockRetries?: number;
     config?: MigrateConfig | string;
     requirePlan?: string;
     acceptRisk?: string;
@@ -17,6 +18,9 @@ export async function migrateOnStart(
     verifyTarget?: (db: import('./sql.js').SqlQueryable) => Promise<boolean>;
   } = {},
 ) {
+  const retries = options.lockRetries ?? 0;
+  if (!Number.isSafeInteger(retries) || retries < 0 || retries > 20)
+    throw diagnostic('lock_retries');
   const cwd = options.cwd ?? process.cwd();
   const config =
     typeof options.config === 'object'
@@ -33,6 +37,7 @@ export async function migrateOnStart(
   let current: string | undefined;
   const runtime = await createRuntime(config, cwd, {
     source: 'startup',
+    lockRetries: retries,
     signed: observer.signed,
     metrics: observer.metrics,
     onProgress(event) {

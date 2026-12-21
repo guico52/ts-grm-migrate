@@ -1,7 +1,8 @@
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import lockfile from 'proper-lockfile';
-import { diagnostic } from './diagnostics/error.js';
+import { DiagnosticError, diagnostic } from './diagnostics/error.js';
 
 export interface ProcessLock {
   readonly path: string;
@@ -46,4 +47,33 @@ export async function acquireProcessLock(lockPath: string): Promise<ProcessLock>
       await release();
     },
   };
+}
+
+// Retry acquisition only, never the critical section or release.
+export async function waitForLock<T>(acquire: () => Promise<T>, retries: number) {
+  if (!Number.isSafeInteger(retries) || retries < 0 || retries > 20)
+    throw diagnostic('lock_retries');
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await acquire();
+    } catch (error) {
+      if (attempt >= retries || !isContention(error)) throw error;
+      await delay(Math.min(50 * 2 ** attempt, 1000));
+    }
+  }
+}
+function isContention(error: unknown) {
+  if (error instanceof DiagnosticError) {
+    if (error.key === 'lock_busy') return true;
+    if (error.key === 'executor_postgres_2')
+      return (error.cause as { code?: string })?.code === '55P03';
+    if (error.key === 'executor_mysql_4') return error.values[1] === 0;
+    if (error.key === 'executor_sqlserver_4') return error.values[0] === -1;
+  }
+  return (
+    error instanceof Error &&
+    'errorNum' in error &&
+    error.errorNum === 20001 &&
+    /Migration lock failed: 1(?:\s|$)/.test(error.message)
+  );
 }

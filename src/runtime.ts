@@ -69,6 +69,7 @@ export interface Runtime {
 }
 
 export interface RuntimeOptions {
+  readonly lockRetries?: number;
   readonly signed?: (digest: string, actor: string) => Promise<void>;
   readonly source?: import('./write-policy.js').WriteContext['source'];
   readonly tenant?: string;
@@ -311,6 +312,7 @@ async function assembleRuntime(
     ? async () => options.frozenTarget!
     : tools.targetSchema;
   const migrator = new Migrator({
+    lockRetries: options.lockRetries,
     metrics: options.metrics,
     signedApproval: config.signedApproval,
     checkApproval: config.signedApproval

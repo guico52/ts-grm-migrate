@@ -106,8 +106,13 @@ export class MysqlSqlExecutor implements SqlExecutor {
       const [rows] = await connection.query(
         `select get_lock('${name}', ${this._lockTimeout}) as acquired`,
       );
-      if (Number((rows as Array<{ acquired: unknown }>)[0]?.acquired) !== 1) {
-        throw diagnostic('executor_mysql_4', this._lockTimeout);
+      const acquired = (rows as Array<{ acquired: unknown }>)[0]?.acquired;
+      if (Number(acquired) !== 1) {
+        throw diagnostic(
+          'executor_mysql_4',
+          this._lockTimeout,
+          acquired == null ? null : Number(acquired),
+        );
       }
       this._locked = connection;
     } catch (e) {
