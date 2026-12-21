@@ -1320,3 +1320,46 @@ it('refuses unresolved generated references before publishing any file', async (
   await expect(writeModels(root, generated, true, true, () => {})).rejects.toThrow();
   await expect(readFile(path.join(root, 'A.mts'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
+it('discovers guarded workflows and cancels between SDK migrations without losing history', async () => {
+  expect((await cli('guide', '--flow', 'recover')).steps).toMatchInlineSnapshot(`
+   [
+     "tgm status",
+     "tgm validate",
+     "tgm resolve --applied ID | tgm resolve --rolled-back ID",
+     "tgm validate",
+     "tgm plan --pending --out review.json",
+   ]
+ `);
+  for (const shell of ['bash', 'zsh', 'fish'])
+    expect((await cli('completion', '--shell', shell)).script).toContain('central-history');
+  const { migrationWorkflow } = await import('../src/sdk');
+  await writeFile(path.join(dir, 'a.sql'), 'create table first(n integer);');
+  await writeFile(path.join(dir, 'b.sql'), 'create table second(n integer);');
+  const control = new AbortController();
+  const result = await migrationWorkflow('deploy', ['--config', config], {
+    signal: control.signal,
+    onProgress: (e) => {
+      if (e.kind === 'migration-applied') control.abort();
+    },
+  });
+  expect(result.report.applied).toEqual(['a']);
+  expect(result.exitCode).toBe(1);
+  expect((await cli('deploy')).applied).toEqual(['b']);
+});
+it('keeps CLI discovery in both help pages', async () => {
+  for (const lang of ['en', 'zh-CN']) {
+    const lines: string[] = [];
+    await run(['help', '--lang', lang], root, { log: (s) => lines.push(s) });
+    expect(
+      lines
+        .join('\n')
+        .split('\n')
+        .filter((line) => /^ {2}(guide|completion|central-history) /.test(line))
+        .map((line) => line.trim().split(/\s{2,}/)[0]),
+    ).toEqual([
+      'guide --interactive | --flow adopt|prepare|recover',
+      'completion --shell bash|zsh|fish',
+      'central-history',
+    ]);
+  }
+});

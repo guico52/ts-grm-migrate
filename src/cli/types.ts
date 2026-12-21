@@ -17,6 +17,8 @@ export interface ParsedArgs {
 
 /** `run()` 的可注入依赖（测试用） */
 export interface RunOptions {
+  readonly signal?: AbortSignal;
+  readonly onProgress?: (event: import('../migrator.js').MigrationProgress) => void;
   /** 覆盖破坏性变更的确认逻辑 */
   readonly confirm?: (diff: Diff) => Promise<boolean>;
   readonly log?: (message: string) => void;

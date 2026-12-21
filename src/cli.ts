@@ -33,6 +33,8 @@ export type { ParsedArgs, RunOptions } from './cli/types.js';
 import { audit, telemetry } from './telemetry.js';
 
 const commands = [
+  'guide',
+  'completion',
   'audit',
   'fleet',
   'attest',
@@ -150,6 +152,7 @@ export async function run(
   cwd: string,
   options: RunOptions = {},
 ): Promise<number> {
+  options.signal?.throwIfAborted();
   const args = parseArgs(argv);
   const progress: {
     applied: string[];
@@ -241,6 +244,89 @@ async function execute(
   ) {
     errorLog(m.badArguments);
     return 1;
+  }
+  if (command === 'completion' || command === 'guide') {
+    if (
+      [...flags.keys()].some(
+        (k) =>
+          ![
+            'lang',
+            'json',
+            'config',
+            ...(command === 'completion' ? ['shell'] : ['flow', 'interactive']),
+          ].includes(k),
+      )
+    )
+      return 1;
+    if (command === 'completion') {
+      const shell = flags.get('shell');
+      const list = commands.join(' ');
+      const script =
+        shell === 'bash'
+          ? `complete -W '${list}' tgm`
+          : shell === 'zsh'
+            ? `compdef '_arguments "1:command:(${list})"' tgm`
+            : shell === 'fish'
+              ? `complete -c tgm -f -n __fish_use_subcommand -a '${list}'`
+              : null;
+      if (!script) {
+        errorLog(m.badArguments);
+        return 1;
+      }
+      report?.({ summary: { script, commands } });
+      log(script);
+      return 0;
+    }
+    let flow = flags.get('flow');
+    const zh = initialLanguage === 'zh-CN';
+    if (flags.has('interactive')) {
+      if (!process.stdin.isTTY || flow !== undefined || flags.get('interactive') !== true) return 1;
+      const reader = createInterface({ input: process.stdin, output: process.stderr });
+      try {
+        flow = (
+          await reader.question(
+            zh ? '选择流程 (adopt/prepare/recover) ' : 'Choose flow (adopt/prepare/recover) ',
+          )
+        ).trim();
+      } finally {
+        reader.close();
+      }
+    }
+    const steps =
+      flow === 'adopt'
+        ? [
+            'tgm doctor',
+            'tgm pull --out proposed.mts',
+            'tgm check',
+            'tgm baseline -n initial',
+            'tgm validate',
+          ]
+        : flow === 'prepare'
+          ? [
+              'tgm preflight',
+              'tgm plan --pending --out review.json',
+              'tgm verify --target METHOD --plan review.json',
+              'tgm deploy --require-plan review.json.verified.json',
+            ]
+          : flow === 'recover'
+            ? [
+                'tgm status',
+                'tgm validate',
+                'tgm resolve --applied ID | tgm resolve --rolled-back ID',
+                'tgm validate',
+                'tgm plan --pending --out review.json',
+              ]
+            : undefined;
+    if (!steps) {
+      errorLog(m.badArguments);
+      return 1;
+    }
+    const guard = zh
+      ? '仅显示命令。先核对目标、备份和实际结构。遇到差异或审批失败时停止。仅在确认实际结果后选择一种 resolve。'
+      : 'Preview only. Verify target, backup and schema. Stop on drift or missing approval. Choose one resolution only after inspecting the outcome.';
+    report?.({ summary: { flow, guard, steps } });
+    log([guard, ...steps].join('\n'));
+    return 0;
   }
   if (command === 'audit') {
     const file = flags.get('file');
@@ -427,7 +513,15 @@ async function execute(
       command === 'validate' ||
       flags.has('dry-run'),
     onProgress: (event: MigrationProgress) => {
-      if (event.kind === 'migration-start') progress.current = event.id;
+      if (event.kind === 'migration-start') {
+        options.signal?.throwIfAborted();
+        progress.current = event.id;
+      }
+      try {
+        options.onProgress?.(event);
+      } catch {
+        /* Observers cannot change the outcome of applied SQL. */
+      }
       if (event.kind === 'migration-applied') {
         progress.applied.push(event.id);
         progress.current = undefined;

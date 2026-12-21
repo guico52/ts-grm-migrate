@@ -6,10 +6,13 @@ const en = {
 Usage: tgm <command> [options]
 
 Commands:
+  guide --interactive | --flow adopt|prepare|recover   Preview guarded steps
+  completion --shell bash|zsh|fish   Print completion script
+  central-history              List source, app version and artifact
   generate --intents FILE      Order explicit SQL changes around generated DDL
   sandbox --target METHOD [--fixture FILE --assert FILE]
   reconcile                    Compare local, applied and official states
-  central --baseline HASH --source SHA --target METHOD [--intents FILE]
+  central --baseline HASH --source SHA --target METHOD [--intents FILE] [--app-version V --artifact SHA256]
   central-check --baseline HASH   Verify central history and model
   rehearse --through ID --fixture FILE --assert FILE --target METHOD   Test an upgrade with sample data
   preflight                    Check existing data and review pending SQL
@@ -21,7 +24,7 @@ Commands:
   ci [--target METHOD]         Review then replay [--accept-risk SHA256]
   doctor                       Check project and database readiness without writes
   pull [--tables A,B] [--merge --strategy ast --split]          Preview models [--out path --write]
-  rollback [--steps N | --to ID]  Review --preview then execute --digest SHA256
+  rollback [--steps N | --to ID] [--recovery]  Review --preview then execute --digest SHA256
   data [--keys] [--delay-ms N] --id ID --script file.mts --lockfile path [--batches N] [--inputs DIR] [--preview | --digest SHA256]  Resume data migration
   conflicts --other DIR        Inspect branch overlap. rebase --other DIR --unpublished --target METHOD
   audit --file LOG [--digest SHA]     Verify and export execution records
@@ -165,10 +168,13 @@ const zhCN = {
 用法: tgm <命令> [选项]
 
 命令:
+  guide --interactive | --flow adopt|prepare|recover   预览接管、部署准备或恢复步骤
+  completion --shell bash|zsh|fish   输出补全脚本
+  central-history              列出源提交、业务版本与制品
   generate --intents FILE      在生成的 DDL 前后按依赖编排显式 SQL
   sandbox --target METHOD [--fixture FILE --assert FILE]
   reconcile                    只读核对本地变更、已执行历史和正式快照
-  central --baseline HASH --source SHA --target METHOD [--intents FILE]
+  central --baseline HASH --source SHA --target METHOD [--intents FILE] [--app-version V --artifact SHA256]
   central-check --baseline HASH   核对中心历史与模型
   rehearse --through ID --fixture FILE --assert FILE --target METHOD   用样本数据演练升级
   preflight                    只读检查存量数据与目标模型的兼容性，审查待执行 SQL
@@ -180,7 +186,7 @@ const zhCN = {
   ci [--target METHOD]         审查并隔离重放 [--accept-risk SHA256]
   doctor                       只读检查项目、数据库和隔离重放环境
   pull [--tables A,B] [--merge --strategy ast --split]          预览反向模型 [--out path --write]
-  rollback [--steps N | --to ID]  先 --preview 再以 --digest SHA256 执行
+  rollback [--steps N | --to ID] [--recovery]  先 --preview 再以 --digest SHA256 执行
   data [--keys] [--delay-ms N] --id ID --script file.mts --lockfile path [--batches N] [--inputs DIR] [--preview | --digest SHA256]  继续数据迁移
   conflicts --other DIR        分支冲突检查。rebase --other DIR --unpublished --target METHOD
   audit --file LOG [--digest SHA]     校验并导出执行记录

@@ -119,6 +119,7 @@ export type {
   UniqueConstraint,
 } from './schema/model.js';
 export { emptySchema } from './schema/model.js';
+export { migrationWorkflow } from './sdk.js';
 export { runSeed } from './seed.js';
 export { ServerMigrationHistoryStore } from './server/history.js';
 export { ServerSql } from './server/sql.js';
