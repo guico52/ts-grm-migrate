@@ -109,6 +109,10 @@ function toColumn(
   tableName: string,
 ): Column {
   const name = toPhysicalName(columnDef.name, dialect);
+  const prop = columnDef.prop;
+  const data = prop && Reflect.get(prop, '_data');
+  const hint = data?.[Symbol.for('ts-grm-migrate.renameFrom.v1')];
+
   let patch: ReturnType<typeof readColumnPatch>;
   try {
     patch = readColumnPatch(columnDef.prop);
@@ -121,6 +125,8 @@ function toColumn(
   }
   return {
     name,
+    ...(prop?.name ? { property: prop.name } : {}),
+    ...(hint !== undefined ? { renameFrom: hint } : {}),
     type:
       dialect === 'mysql'
         ? normalizeMysqlType(driver.typeName(columnDef))

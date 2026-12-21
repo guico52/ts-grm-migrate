@@ -47,6 +47,16 @@ export interface Table {
  * precision / scale 一并去掉：该信息已编码进方言类型字符串（如 "numeric(10,2)"）。
  */
 export interface Column {
+  readonly property?: string;
+  readonly renameFrom?: string | { readonly column: string };
+  readonly fieldId?: string;
+  readonly renames?: readonly {
+    migration: string;
+    from: string | null;
+    to: string;
+    source: string;
+  }[];
+
   readonly generated?: string;
   readonly using?: string;
   readonly name: string;

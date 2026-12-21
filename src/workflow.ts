@@ -11,6 +11,7 @@ import { SchemaDiffer } from './differ.js';
 import { draftBase, loadDraft, saveDraft, withDraftFiles } from './drafts.js';
 import { describeDiff } from './drift.js';
 import { onlinePlan, reverse } from './evolution.js';
+import { fieldRenames, recordFields } from './field-history.js';
 import { stateSnapshot } from './graph-snapshot.js';
 import { acquireProcessLock } from './lock.js';
 import { assertFiles, manifest, manifestPath, matchManifest, writeManifest } from './manifest.js';
@@ -437,6 +438,14 @@ export async function workflow(
         const source = runtime ? await actual(runtime, config, remember) : head ? last : empty;
         if (!source) throw diagnostic('flow_workflow_6');
         const model = managed(await tools.targetSchema(), config);
+        const ids =
+          runtime &&
+          (command === 'preflight' || model.tables.some((t) => t.columns.some((c) => c.renameFrom)))
+            ? (await runtime.migrator.validate(files)).applied.map((a) => a.id)
+            : undefined;
+        const revision = ids?.length ? stateSnapshot(files, points, ids) : source;
+        if (!revision && model.tables.some((t) => t.columns.some((c) => c.renameFrom)))
+          throw diagnostic('rename_invalid');
         const {
           from,
           sql: renames,
@@ -446,7 +455,7 @@ export async function workflow(
           scope(source),
           model,
           dialect,
-          config.renames ?? [],
+          fieldRenames(revision ?? source, model, config.renames ?? []),
           false,
           config.schema,
         );
@@ -464,11 +473,7 @@ export async function workflow(
         );
         if (runtime) await inspectRisks(risks, runtime.executor);
         if (command === 'preflight' && runtime) {
-          const { applied: history } = await runtime.migrator.validate(files);
-          const pending = historyState(
-            files,
-            history.map((a) => a.id),
-          ).pending;
+          const pending = historyState(files, ids!).pending;
           const { reviewPending } = await import('./review-pending.js');
           const { reviews, version } = await reviewPending(
             pending,
@@ -544,11 +549,12 @@ export async function workflow(
         from,
         sql: renames,
         renamedTables,
+        applied,
       } = await renameSchema(
         scope(source),
         model,
         dialect,
-        config.renames ?? [],
+        fieldRenames(source, model, config.renames ?? []),
         flags.has('interactive'),
         config.schema,
       );
@@ -580,7 +586,11 @@ export async function workflow(
       }
       await publishCheckpoint(
         dir,
-        checkpoint([...files, { id, sortKey: id, sql, checksum: checksumOf(sql) }], dialect, to),
+        checkpoint(
+          [...files, { id, sortKey: id, sql, checksum: checksumOf(sql) }],
+          dialect,
+          recordFields(source, to, applied, id),
+        ),
         sql,
       );
       log(`Generated ${id}.tgm/migration.sql and snapshot.json`);
@@ -667,7 +677,16 @@ export async function workflow(
             if (latest.checksum !== draft.checksum) throw diagnostic('draft_invalid');
             await publishCheckpoint(
               dir,
-              checkpoint(replayFiles, dialect, bindConstraintNames(current, model, dialect)),
+              checkpoint(
+                replayFiles,
+                dialect,
+                recordFields(
+                  last ?? empty,
+                  bindConstraintNames(current, model, dialect),
+                  fieldRenames(last ?? empty, model, config.renames ?? []),
+                  draft.id,
+                ),
+              ),
               draft.sql,
             );
             report?.({ summary: { migrationId: draft.id, checksum: draft.checksum } });
@@ -677,7 +696,11 @@ export async function workflow(
           if (head && !last && flags.has('init-snapshot')) {
             await publishCheckpoint(
               dir,
-              checkpoint(files, dialect, bindConstraintNames(current, model, dialect)),
+              checkpoint(
+                files,
+                dialect,
+                recordFields(empty, bindConstraintNames(current, model, dialect), [], head.id),
+              ),
             );
             log(`Initialized ${head.id}.snapshot.json`);
           } else if (!last && points.size) throw diagnostic('flow_workflow_14');

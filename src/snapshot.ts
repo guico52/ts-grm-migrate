@@ -122,6 +122,25 @@ function isColumn(value: unknown): boolean {
     isString(type) &&
     isBoolean(nullable) &&
     (length === undefined || typeof length === 'number') &&
+    isOptionalString(value.property) &&
+    (value.renameFrom === undefined ||
+      (isString(value.renameFrom) && !!value.renameFrom.trim()) ||
+      (isRecord(value.renameFrom) &&
+        isString(value.renameFrom.column) &&
+        !!value.renameFrom.column.trim())) &&
+    (value.fieldId === undefined ||
+      (isString(value.fieldId) && /^[a-f0-9]{64}$/.test(value.fieldId))) &&
+    (value.renames === undefined ||
+      (!!value.fieldId &&
+        Array.isArray(value.renames) &&
+        value.renames.every(
+          (r) =>
+            isRecord(r) &&
+            isString(r.migration) &&
+            isString(r.to) &&
+            (isString(r.from) || r.from === null) &&
+            isString(r.source),
+        ))) &&
     isOptionalString(value.generated) &&
     isOptionalString(value.using) &&
     isOptionalString(def) &&

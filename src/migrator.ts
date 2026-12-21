@@ -734,6 +734,8 @@ export class Migrator {
       },
     });
     const models = await this._options.targetSchema();
+    if (mode === 'generate' && models.tables.some((t) => t.columns.some((c) => c.renameFrom)))
+      throw diagnostic('rename_requires_generate');
 
     // migrate 自己的记账表不属于业务 schema，必须从现状里剔除：
     // 否则 diff 会把它当成「目标态没有的表」而生成 DROP，

@@ -241,3 +241,7 @@ SQL 审查的 `levels` 与 `statements` 逐项对应。SAFE 表示识别出的�
 通过 `migrateOnStart({rolling:{expansions,retired}})` 传入经外部审核的迁移 ID 到 SQL 校验和映射。只有快照完整、摘要匹配的新增表或普通可空列可作为扩展。其他节点须由 `await retired(id)` 查询部署系统并确认旧实例已退场，直接改名也要求退场。`plan --json` 的 rolling 部分列出分阶段改名建议。
 
 回退应用时，旧模型配合只读挂载的新版正式迁移目录，监听前调用 `checkRollingCompatibility(config, expectedDigest)`。从目录之外提供经批准的最新快照摘要。该只读检查要求历史完全匹配、实际结构与快照一致、变更属于兼容扩展。不会降级数据库。仍需单独验证应用读写，尤其是依赖列位置的插入。
+
+### 声明标量字段改名
+
+定义模型前执行 `import 'ts-grm-migrate/patches'`。例如 `displayName = prop.str(50).renameFrom('oldName')`，字符串表示上一份生成快照中的属性名。旧快照缺少属性信息时使用 `renameFrom({column: 'OLD_NAME'})`。通过 generate 和 verify 检查后再部署。快照保存字段身份和已消费声明，后续可复用旧名。来源缺失或冲突会阻止生成，连续改名须保留中间快照。含改名声明的模型请勿直接 dev 或 push。
