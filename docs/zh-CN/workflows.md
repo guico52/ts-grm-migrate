@@ -219,3 +219,5 @@ await app.listen(3000);
 ### 带样本数据演练升级
 
 `tgm rehearse --target memory --through 001 --fixture seed.sql --assert check.sql --json` 先重放 001 及其祖先，导入脱敏样本，再部署剩余文件。SQLite 用 memory，服务端数据库用 docker 或 podman。演练从历史重建，不复制线上库。迁移、样本及断言只可使用可信 SQL。样本须填充至少一张受管表。断言用单条 SELECT 返回一行，ok 为 1，例如 `SELECT COUNT(*) AS ok FROM users WHERE id = 1 AND active = 1`。原表行数变化、结构漂移、历史回填未验证或断言失败均返回非零。待执行迁移需要的回填必须已有完成记录，演练不会代跑任务。
+
+SQL 审查的 `levels` 与 `statements` 逐项对应。SAFE 表示识别出的普通建表，LOW 包括简单插入，MEDIUM 包括普通索引，HIGH 包括带过滤的更新和唯一索引，CRITICAL 包括破坏性或无过滤变更，UNKNOWN 需要人工核查。词法分级不会豁免原有审核。仅 preflight 使用 PostgreSQL 和 MySQL 简单索引目标表的实时行数估算。达到百万行提升至 HIGH，PostgreSQL 12 及以上已知低于此规模的并发非唯一索引评为 LOW。升级分类器后须重新生成旧计划。

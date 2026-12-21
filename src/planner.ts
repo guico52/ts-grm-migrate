@@ -197,6 +197,34 @@ export async function inspectRisks(risks: Risk[], db: SqlQueryable) {
   }
 }
 
+export async function estimateRows(
+  dialect: DialectName,
+  db: SqlQueryable | undefined,
+  schema = 'public',
+  original: string,
+) {
+  let estimatedRows: number | null = null;
+  if (db && (dialect === 'postgres' || dialect === 'mysql')) {
+    try {
+      const { rows } =
+        dialect === 'postgres'
+          ? await db.query(
+              'select c.reltuples as estimate from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname=$1 and c.relname=$2',
+              [schema, original],
+            )
+          : await db.query(
+              'select TABLE_ROWS as estimate from information_schema.tables where table_schema=database() and table_name=?',
+              [original],
+            );
+      const raw = rows[0]?.estimate;
+      if (raw != null && Number.isFinite(Number(raw)) && Number(raw) >= 0)
+        estimatedRows = Math.round(Number(raw));
+    } catch {
+      /* Restricted catalogs leave the estimate unknown. */
+    }
+  }
+  return estimatedRows;
+}
 /** Catalog estimates only. A server may choose a stricter lock or a table copy. */
 export async function assessImpact(
   diff: Diff,
@@ -210,26 +238,7 @@ export async function assessImpact(
     if (change.kind === 'CREATE_TABLE') continue;
     const table = change.table;
     const original = renames.find((r) => !r.table && r.to === table)?.from ?? table;
-    let estimatedRows: number | null = null;
-    if (db && (dialect === 'postgres' || dialect === 'mysql')) {
-      try {
-        const { rows } =
-          dialect === 'postgres'
-            ? await db.query(
-                'select c.reltuples as estimate from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname=$1 and c.relname=$2',
-                [schema, original],
-              )
-            : await db.query(
-                'select TABLE_ROWS as estimate from information_schema.tables where table_schema=database() and table_name=?',
-                [original],
-              );
-        const raw = rows[0]?.estimate;
-        if (raw != null && Number.isFinite(Number(raw)) && Number(raw) >= 0)
-          estimatedRows = Math.round(Number(raw));
-      } catch {
-        /* Restricted catalogs leave the estimate unknown. */
-      }
-    }
+    const estimatedRows = await estimateRows(dialect, db, schema, original);
     const indexOnly =
       change.kind === 'ALTER_TABLE' &&
       !change.columns.length &&

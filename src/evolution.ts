@@ -108,7 +108,7 @@ export async function reverse(
   return { ...report, verified: true, written: write, id: head.id, sql };
 }
 
-const versions = {
+export const versions = {
   postgres: 'show server_version',
   mysql: 'select version() as version',
   sqlite: 'select sqlite_version() as version',

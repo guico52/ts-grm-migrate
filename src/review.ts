@@ -35,13 +35,57 @@ function classify(tokens: string[]) {
   return 'unknown';
 }
 
+type Risk = 'SAFE' | 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL' | 'UNKNOWN';
+interface Context {
+  version: number | null;
+  rows: ReadonlyMap<string, number | null>;
+}
+
+function risk(kind: string, tokens: string[], dialect: DialectName, context?: Context): Risk {
+  if (kind === 'unknown') return 'UNKNOWN';
+  if (kind === 'destructive') return 'CRITICAL';
+  if (kind === 'create-table') return 'SAFE';
+  if (kind === 'data-change') {
+    // Nested filters do not constrain the outer UPDATE/DELETE.
+    let depth = 0;
+    for (const t of tokens) {
+      if (t === '(') depth++;
+      if (t === ')') depth--;
+      if (t === 'WHERE' && depth === 0 && ['UPDATE', 'DELETE'].includes(tokens[0]!)) return 'HIGH';
+    }
+    return 'CRITICAL';
+  }
+  if (kind === 'index') {
+    const on = tokens.indexOf('ON');
+    const table = on > 0 && tokens[on + 2] === '(' ? tokens[on + 1] : undefined;
+    const rows = table ? context?.rows.get(table) : null;
+    if (tokens.includes('UNIQUE') || (rows != null && rows >= 1000000)) return 'HIGH';
+    if (
+      dialect === 'postgres' &&
+      tokens.includes('CONCURRENTLY') &&
+      (context?.version ?? 0) >= 12 &&
+      rows != null
+    )
+      return 'LOW';
+    return 'MEDIUM';
+  }
+  if (tokens[0] === 'INSERT' && tokens.includes('VALUES') && !tokens.includes('SELECT'))
+    return 'LOW';
+  return 'HIGH';
+}
+
 /** Conservative lexical triage only. Never use these boundaries to execute SQL. */
-export function reviewFile(file: MigrationFile, dialect: DialectName) {
+export function reviewFile(file: MigrationFile, dialect: DialectName, context?: Context) {
   const policy = filePolicy(file.sql, dialect);
   const statements: string[] = [];
+  const levels: Risk[] = [];
   let tokens: string[] = [];
   const flush = () => {
-    if (tokens.length) statements.push(classify(tokens));
+    if (tokens.length) {
+      const kind = classify(tokens);
+      statements.push(kind);
+      levels.push(risk(kind, tokens, dialect, context));
+    }
     tokens = [];
   };
   const lines: number[] = [];
@@ -70,12 +114,15 @@ export function reviewFile(file: MigrationFile, dialect: DialectName) {
     policy.transaction === 'off' ||
     (dialect === 'mysql' && /\/\*(?:M)?!|--\S|\\/i.test(file.sql)) ||
     (dialect === 'postgres' && /\$\w*\$|\\/.test(file.sql))
-  )
+  ) {
     statements.push('unknown');
+    levels.push('UNKNOWN');
+  }
   return {
     id: file.id,
     checksum: file.checksum,
     statements,
+    levels,
     lines,
     requiresReview: statements.some((s) => s !== 'create-table'),
   };

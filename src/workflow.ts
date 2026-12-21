@@ -400,9 +400,11 @@ export async function workflow(
       log(command === 'lint' ? 'SQL lint' : 'Pending SQL');
       for (const [i, review] of reviews.entries()) {
         log(
-          [review.id, review.checksum, ...review.statements.map((s, j) => `#${j + 1} ${s}`)].join(
-            '  ',
-          ),
+          [
+            review.id,
+            review.checksum,
+            ...review.statements.map((s, j) => `#${j + 1} ${s} [${review.levels[j]}]`),
+          ].join('  '),
         );
         if (command === 'plan') log(selected[i]!.sql);
       }
@@ -456,10 +458,18 @@ export async function workflow(
         if (runtime) await inspectRisks(risks, runtime.executor);
         if (command === 'preflight' && runtime) {
           const { applied: history } = await runtime.migrator.validate(files);
-          const reviews = historyState(
+          const pending = historyState(
             files,
             history.map((a) => a.id),
-          ).pending.map((f) => reviewFile(f, dialect));
+          ).pending;
+          const { reviewPending } = await import('./review-pending.js');
+          const { reviews, version } = await reviewPending(
+            pending,
+            dialect,
+            runtime.executor,
+            source.tables,
+            config.schema,
+          );
           const reviewRequired = reviews.filter((r) => r.requiresReview).length;
           const checks = risks.map(({ table, level, count, message }) => ({
             table,
@@ -471,6 +481,7 @@ export async function workflow(
             checks,
             reviews,
             reviewRequired,
+            serverMajor: version,
             blocked: checks.filter((r) => r.level === 'blocked').length,
             unknown: checks.filter((r) => r.level === 'unknown').length,
           };
