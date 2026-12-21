@@ -4,7 +4,10 @@ import type { Schema } from './model.js';
 
 export interface ModelMetadata {
   native?: Readonly<
-    Record<string, { generated?: string; using?: string; enum?: string | readonly string[] }>
+    Record<
+      string,
+      { pgType?: string; generated?: string; using?: string; enum?: string | readonly string[] }
+    >
   >;
   expressions?: Readonly<Record<string, string>>;
   indexes?: readonly {
@@ -34,6 +37,10 @@ export function applyMetadata(model: Schema, config: MigrateConfig): Schema {
         const col = t.columns.find((c) => c.name === name);
         if (
           !col ||
+          (spec.pgType !== undefined &&
+            (dialect !== 'postgres' ||
+              spec.enum !== undefined ||
+              !/^([a-z_][a-z0-9_]*)(\[\])?$/.test(spec.pgType))) ||
           !['postgres', 'mysql'].includes(dialect) ||
           (spec.generated !== undefined &&
             (!fragment(spec.generated) || col.autoIncrement || col.default !== undefined)) ||
@@ -104,11 +111,13 @@ export function applyMetadata(model: Schema, config: MigrateConfig): Schema {
         constraints,
         columns: t.columns.map((c) => {
           const spec = m.native?.[c.name];
-          const type = !spec?.enum
-            ? c.type
-            : typeof spec.enum === 'string'
-              ? spec.enum
-              : `enum(${spec.enum.map((v) => `'${v.replaceAll("'", "''")}'`).join(',')})`;
+          const type =
+            spec?.pgType ??
+            (!spec?.enum
+              ? c.type
+              : typeof spec.enum === 'string'
+                ? spec.enum
+                : `enum(${spec.enum.map((v) => `'${v.replaceAll("'", "''")}'`).join(',')})`);
           return {
             ...c,
             type,

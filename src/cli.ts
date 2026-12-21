@@ -29,6 +29,7 @@ import { deploymentGuard, workflow, workflowCommands } from './workflow.js';
 export type { ParsedArgs, RunOptions } from './cli/types.js';
 
 const commands = [
+  'catalog',
   'doctor',
   'init',
   'data',
@@ -274,6 +275,7 @@ async function execute(
     data: ['id', 'script', 'lockfile', 'batches', 'inputs', 'preview', 'digest'],
     rollback: ['steps', 'to', 'preview', 'digest'],
     deploy: ['strict', 'require-plan', 'accept-risk'],
+    catalog: ['schemas'],
     doctor: [],
     validate: [],
     status: ['strict'],
@@ -345,6 +347,7 @@ async function execute(
     driftLanguage: language,
     readOnly:
       (command === 'rollback' && flags.has('preview')) ||
+      command === 'catalog' ||
       command === 'check' ||
       command === 'status' ||
       command === 'validate' ||
@@ -367,6 +370,23 @@ async function execute(
       log(m.target(dbLabel));
     }
     switch (command) {
+      case 'catalog': {
+        const schemas = flags.get('schemas');
+        if (typeof schemas !== 'string') throw diagnostic('native_unsupported', 'schemas');
+        const { nativeCatalog } = await import('./native-objects.js');
+        const objects = await nativeCatalog(
+          runtime.executor,
+          config.dialect ?? 'postgres',
+          schemas.split(','),
+        );
+        log(JSON.stringify(objects));
+        report?.({
+          summary: {
+            objects: objects.map((o) => ({ schema: o.schema, kind: o.kind, count: o.rows.length })),
+          },
+        });
+        return 0;
+      }
       case 'data': {
         const summary = await runtime.migrator.data(await loadDataJob(cwd, flags));
         report?.({ summary });

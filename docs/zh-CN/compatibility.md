@@ -55,3 +55,14 @@ Node 最低版本为 `24.11.0`。`@ts-grm/sql@0.0.13` 的发布产物包含 `usi
 ### 附加验收
 
 构建后运行 `npm run test:native`，在含中文的临时目录干净安装本地包并验证从 alpha.11 升级 SQLite。Windows、macOS 以实际原生 CI 结果为准。`corepack yarn test:scale` 检查长历史和百万行回填。Linux 可用 Podman 或 CONTAINER_RUNTIME=docker 执行 `corepack yarn test:faults`，在独立 PostgreSQL 容器中测试断连、重启及进程终止。需要本地端口，不连接项目配置的数据库。
+
+### 原生对象（工作区）
+
+使用 `tgm catalog --schemas A,B` 只读查询对象定义，JSON 模式仅报告数量。部署前请检查目录权限。SDK 的 nativeCatalog 按指定命名空间读取，nativeStatement 和 enumChanges 只生成供审核的 SQL，表达式必须可信。所有操作仍需放入受审迁移。跨 Schema 外键及未管理对象不自动同步。
+
+| 数据库 | 读取 | 生成 | 手工处理 |
+| --- | --- | --- | --- |
+| PostgreSQL | 枚举及标签、Domain 基础类型、数组列 | 枚举创建和尾部追加、简单 Domain、metadata.native 的 pgType（如 integer[]） | 删除或重排标签、Domain 复杂约束，新增枚举值需提交后再使用 |
+| MySQL | ENUM 及生成列表达式 | metadata.native 的枚举和存储生成列、单表达式索引 | 虚拟生成列变更、混合索引 |
+| SQL Server | 多 Schema 计算列与序列 | 计算列含 persisted | 复杂依赖及跨 Schema 引用 |
+| Oracle | 多 Schema 序列及函数索引表达式 | 序列、单表达式函数索引 | 当前序列状态和复杂依赖 |

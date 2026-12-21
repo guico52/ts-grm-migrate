@@ -55,3 +55,7 @@ See [workflows](workflows.md). Run `corepack yarn build && corepack yarn test:bu
 ### Additional release checks
 
 After building, run `npm run test:native` for a clean tarball install and SQLite upgrade from alpha.11 under a Unicode path. Windows and macOS require actual native CI runs. Run `corepack yarn test:scale` to measure long SQLite history and a million-row backfill. Run `corepack yarn test:faults` on Linux with Podman or CONTAINER_RUNTIME=docker to interrupt a disposable PostgreSQL deployment. It needs local port binding and never targets your configured database.
+
+### Native objects
+
+Use `tgm catalog --schemas A,B` for read-only catalog definitions. JSON returns counts only. The nativeCatalog SDK reads PostgreSQL enum labels and domain bases, MySQL enums and generated columns, SQL Server computed columns and sequences, and Oracle sequences and function indexes across accessible schemas. Use enumChanges for PostgreSQL creation and append-only evolution. Commit before using new labels. Use metadata.native pgType for existing domains or integer[] columns. nativeStatement generates simple domains, SQL Server computed columns and Oracle sequences or function indexes. Review these statements as manual migrations. Expressions must be trusted. Cross-schema foreign keys and unmanaged dependencies still require manual handling.

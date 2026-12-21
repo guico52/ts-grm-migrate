@@ -84,6 +84,13 @@ export type {
   ResolveOptions,
 } from './migrator.js';
 export { generateMigrationId, MigrationAbortedError, Migrator, toSqlFile } from './migrator.js';
+export {
+  enumChanges,
+  type NativeObject,
+  nativeCapabilities,
+  nativeCatalog,
+  nativeStatement,
+} from './native-objects.js';
 export { inspectRisks, planRisks, type Risk } from './planner.js';
 export type { Runtime, RuntimeOptions } from './runtime.js';
 export { createRuntime, DEFAULT_LOCK_PATH, DEFAULT_MIGRATIONS_DIR } from './runtime.js';
