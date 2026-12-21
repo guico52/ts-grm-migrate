@@ -97,6 +97,7 @@ export {
 export { inspectRisks, planRisks, type Risk } from './planner.js';
 export { StartupMigrationError } from './recovery.js';
 export { checkRollingCompatibility, type RollingPolicy, rollingPlan } from './rolling.js';
+export { type RolloutGroup, rollout } from './rollout.js';
 export type { Runtime, RuntimeOptions } from './runtime.js';
 export { createRuntime, DEFAULT_LOCK_PATH, DEFAULT_MIGRATIONS_DIR } from './runtime.js';
 export type { SchemaDriver } from './schema/adapter.js';

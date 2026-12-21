@@ -517,7 +517,35 @@ it('compares tenants, stops on a failed canary and retries a selected set withou
   expect(failed.results.map((r: { status: string }) => r.status)).toEqual(['error', 'skipped']);
   expect(JSON.stringify(failed)).not.toContain('secret');
   expect((await fleet('a,b')).results[0].pending).toBe(1);
-  expect((await fleet('a,b', ...deploy)).retry).toEqual([]);
+  const { rollout } = await import('../src/rollout');
+  const journal = path.join(root, 'journal');
+  const batch = (healthy: boolean, retry = false) =>
+    rollout(
+      [
+        {
+          version: 'v1',
+          config: { ...awaitConfig, tenants },
+          names: ['a', 'b'],
+          plan: deploy[1]!,
+          acceptRisk: digest,
+        },
+      ],
+      {
+        cwd: process.cwd(),
+        journal,
+        batchSize: 1,
+        maxFailures: 1,
+        healthy: async () => healthy,
+        retry,
+      },
+    );
+  const awaitConfig = JSON.parse(old.slice('export default '.length));
+  expect((await batch(false)).retry).toEqual(['a', 'b']);
+  expect(await readFile(journal, 'utf8')).not.toContain(root);
+  await expect(batch(true)).rejects.toThrow('explicit retry');
+  expect((await batch(true, true)).retry).toEqual([]);
+  expect((await batch(true)).retry).toEqual([]);
+  expect((await fleet('a,b')).retry).toEqual([]);
   const target = new Database(a);
   target.exec('create table extra(n int)');
   target.close();
