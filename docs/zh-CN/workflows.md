@@ -60,8 +60,8 @@ create index concurrently author_partial on author(name) where age is not null;
 | 实测环境 | 可读取 | 可生成并执行 | 手写或拒绝 |
 | --- | --- | --- | --- |
 | SQLite / better-sqlite3 | 主外键、CHECK、部分索引 | 常规表、受限重建、复制、恢复索引和外键检查 | 触发器、视图、AUTOINCREMENT 等会阻止重建，内存重放拒绝 ATTACH 和 VACUUM |
-| PostgreSQL 17 | 枚举类型名、部分索引 | 普通约束、索引、注释 | 枚举定义、USING、并发索引手写 |
-| MySQL 8.4 | 字符集、排序规则 | 常规 InnoDB 表、索引、注释 | 生成列拒绝，ALGORITHM=INPLACE 与 LOCK=NONE 需逐操作验证 |
+| PostgreSQL 17 | 枚举类型名、部分索引 | 普通约束、索引、注释 | 已有枚举支持显式 USING，枚举定义和并发索引手写 |
+| MySQL 8.4 | 字符集、排序规则 | 常规 InnoDB 表、索引、注释 | 支持存储生成列，虚拟生成列拒绝，ALGORITHM=INPLACE 与 LOCK=NONE 需逐操作验证 |
 | SQL Server 2022 | Identity、命名默认约束 | 单 Schema 常规表和约束 | 跨 Schema 外键拒绝，Identity 切换手工处理 |
 | Oracle Free 23 | Identity、普通约束 | 常规表和索引 | Sequence 手写，PL/SQL 块由外部工具处理 |
 
@@ -105,3 +105,39 @@ tgm deploy --require-plan review.json.verified.json
 ### 机器可读输出
 
 所有操作命令支持 `--json`。配置和模型导入时应保持静默。此模式不能与 `--detail`、`--interactive` 或 `--markdown` 同用。CLI 输出一份摘要，省略 SQL、生成源码和驱动原始错误。Seed 子进程关闭标准输入输出及错误流，保留退出码。破坏性操作不会交互确认。除通用字段外，lint 和待执行计划返回 `reviews`，模型计划返回 `risks`，历史返回 `history`，验证返回 `replayed`，差异返回 `differences`，新文件返回 `migrationId`，反向建模返回 `tables`。新增失败原因有 `review_required`、`risk` 和 `cancelled`。清单摘要只标识复核内容，不能代替人工批准。
+
+## 团队工作流与生产恢复（未发布）
+
+### 初始化与审查
+
+在已安装依赖的项目中运行 `tgm init --dialect sqlite`。也可选择 postgres、mysql、mssql、oracle。工具会新建配置、模型和 `tgm-ci.sh`，遇到已有配置或同名文件时停止。服务端模板从 `TGM_DATABASE` 读取 JSON 连接信息。核对模板后执行 `tgm generate -n init`，运行 `sh tgm-ci.sh`。遇到 lint 风险要逐条复核。空库重放不能验证存量数据安全。
+
+- `tgm graph --out history.html --other ../feature/migrations` 离线展示共同前缀和两个分支，省略 --other 时只展示本地顺序。图中的箭头表示迁移顺序。
+- `tgm lint --sarif review.sarif` 可供编辑器导入。行号按词法语句起点计算，文件级诊断定位到首行。报告省略 SQL 正文，仍含迁移名和相对路径。
+- `tgm conflicts --other ../feature/migrations` 检查同名对象、引用与未知 SQL。确认对方尾段从未部署或共享后，使用 `tgm rebase --other ../feature/migrations --unpublished --target memory`。工具在两个空库分别重放两种顺序，结构一致时只为传入分支生成草稿。保留原件，复核合并后的模型再定稿。包含数据操作、策略头或冲突时手工拆分。此检查无法识别任意 SQL 的运行时依赖。
+- 第一次生成及后续更新都使用 `tgm pull --merge --out models.ts --write`。保留相邻的 `.tgm-bases/` 目录。工具通过 Git 三方文本合并保留独立修改，基准缺失或冲突时拒写。先去掉 --write 预览。合并后执行类型检查与结构对账。
+
+### 受控回退
+
+先备份，在副本上验证 `rollback/<id>.sql`。执行 `tgm rollback --steps 2 --preview`，核对逆序脚本后执行 `tgm rollback --steps 2 --digest <审核摘要>`。默认回退一步。可将两次命令的 --steps 换成 --to 加要保留的已应用 ID，root 表示全部。缺脚本、空脚本和摘要变化都会阻止执行。每个脚本独立提交。失败后用 status 和实际行值确认边界，已恢复至前一版本时用 resolve --rolled-back，原迁移仍完整生效时用 resolve --applied。部分生效时先人工修复。恢复后重新预览。回退的迁移会再次成为待执行项。
+
+### 数据回填
+
+先通过受审 SQL 创建进度表，并将该表实际名称加入 excludeTables，或在模型中管理。Oracle 未加引号的表名为大写。使用事务型存储引擎。
+
+```sql
+CREATE TABLE tgm_progress (
+  job_id varchar(80) PRIMARY KEY,
+  digest varchar(64) NOT NULL,
+  position_value decimal(18,0) NOT NULL,
+  finished int NOT NULL
+);
+```
+
+`tgm data --id names --script ./names.mts --lockfile yarn.lock --batches 10 --json` 每次最多执行十批，省略 --batches 时执行一批。重复运行到 done 为 true。脚本默认导出符合 DataBatch 的异步函数，参数为事务连接和从 0 开始的游标，返回递增安全整数或完成标记 null。仅用传入连接执行幂等 DML。每批和游标一起提交。中断后以原 ID 恢复，脚本或锁文件发生变化时停止。使用冻结安装并固定所有本地辅助模块，摘要只覆盖入口脚本和锁文件。禁止在模块加载时写入、执行 DDL、手动提交或依赖外部副作用。
+
+### 部署包与历史压缩
+
+`tgm bundle --plan review.json.verified.json --out deploy-dir --json` 从已验证计划生成 SQL、模型快照、运行时代码与 npm 锁文件。在可信存储中单独保留 bundleDigest。校验交付来源后在新目录执行 npm ci。通过安全环境变量传入 TGM_BUNDLE_SHA 和 TGM_DATABASE，需人工批准时额外传入 TGM_ACCEPT_RISK（计划摘要），再执行 node deploy.mjs。部署机需要兼容的 Node 与数据库驱动安装环境。摘要不能认证启动程序本身。
+
+`tgm squash --through <id> --preview` 检查至少两个文件的前缀，改用 --out 加新目录生成副本。省略 --through 时处理全部。SQL 正文保留并合并为一个执行单元，事务边界会改变。不合并策略文件或已压缩前缀，不支持跨压缩点自动回退。保留老目录及回退脚本，分别验证空库和旧库副本后再切换 migrationsDir。完整匹配旧摘要的数据库跳过合并文件，部分应用的数据库必须先用原目录完成该前缀。切换后重新生成审查清单。

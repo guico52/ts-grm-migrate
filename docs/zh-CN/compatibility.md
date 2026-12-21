@@ -39,3 +39,15 @@ Node 最低版本为 `24.11.0`。`@ts-grm/sql@0.0.13` 的发布产物包含 `usi
 ## 框架无关的 DDL 入口
 
 `ts-grm-migrate/ddl` 自 `0.1.0-alpha.11` 起提供。它不加载模型、不连接数据库，也不 import `@ts-grm/*`，因此上面的 ORM peer 范围不适用于它；其 `Schema` 与 `Diff` 类型声明自包含。该入口由 `tests/ddl-isolation.test.ts`（源码与构建后的声明图）和 `yarn test:ddl-package`（不装 ORM 的普通安装、浏览器目标打包、Bun 执行）验证。浏览器主线程、Web Worker 与 Deno 的实际执行不在 CI 范围内。
+
+## 未发布功能的适用范围
+
+| 能力 | 支持与限制 |
+| --- | --- |
+| PostgreSQL 17、MySQL 8.4 | 支持存储生成列和单表达式 B-tree 索引。复杂混合索引、改写生成表达式及 MySQL 唯一函数索引需手工处理。管理范围内检测到视图、用户触发器或分区时会拒绝自动同步。需要相应 catalog 可见权限。 |
+| 原生类型 | 在 metadata 的物理表名下设置 native，按列指定 generated 表达式、PostgreSQL 已有枚举名和 using 表达式、MySQL 枚举值数组。expressions 按索引名指定单个表达式。只使用受信任的 SQL。 |
+| 生产计划 | plan 的 impacts 提供目录行数估计、锁与重写风险建议。只有 PostgreSQL 和 MySQL 读取统计量。null 或 unknown 表示信息不足。建议不保证无锁。 |
+| 批处理 | SQLite、PostgreSQL、MySQL InnoDB、SQL Server 和 Oracle 已验证事务连接上的数据更新、失败回滚和游标续跑。DDL 仍受方言事务限制。 |
+| 第三方适配器 | 独立 ddl 入口提供版本 1 的 SchemaAdapter、adaptSchema 和 checkAdapter。后者重复适配、校验引用、快照往返与 DDL 一致性。另需在真实目标库验证语义。参见[适配器示例](../examples/adapter.ts)。 |
+
+完整操作步骤见[工作流](workflows.md)。使用 `corepack yarn build && corepack yarn test:bundle` 在无业务源码目录中测试交付包。

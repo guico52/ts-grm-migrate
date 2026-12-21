@@ -8,6 +8,8 @@ Release dates use Asia/Shanghai. Versions and feature ownership were verified ag
 
 ## Unreleased
 
+- Added pending SQL review, verified manifests, draft finalization, controlled rollback, resumable data jobs, branch checks, history compaction, standalone bundles and offline reports. See [compatibility](docs/compatibility.md) for native dialect limits and the adapter contract.
+
 - Added strict history checks, JSON deployment reports, snapshot generation, isolated replay, risk checks, guarded SQLite rebuilds, model discovery and standalone DDL exports. See [upgrade steps and limits](docs/workflows.md).
 
 ## 0.1.0-alpha.11 (2026-11-30)

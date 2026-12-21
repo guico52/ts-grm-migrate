@@ -123,7 +123,7 @@ npx tgm check       # 0：模型一致；1：有差异或发生错误
 
 未发布版本可用 [pull、generate 和 verify](workflows.md) 反向建模、离线生成并在隔离空库重放。
 
-支持的 CHECK 表达式能够在 catalog 格式变化后正确读回；其他表达式保守比较。SQLite 保留 NUMERIC 与 REAL affinity 的区别，读取 CHECK 和部分索引谓词，删除表时先删引用方。循环依赖的删表计划会被拒绝。模型不管理的特殊索引保留，但会改写其列或管理这些索引的操作会被拒绝。生成列、隐藏列及不支持的约束语义会明确报错，不会被降级成普通结构。
+支持的 CHECK 表达式能够在 catalog 格式变化后正确读回；其他表达式保守比较。SQLite 保留 NUMERIC 与 REAL affinity 的区别，读取 CHECK 和部分索引谓词，删除表时先删引用方。循环依赖的删表计划会被拒绝。模型不管理的特殊索引保留，但会改写其列或管理这些索引的操作会被拒绝。PostgreSQL 和 MySQL 支持限定范围的存储生成列，详见[原生结构支持范围](compatibility.md)。不支持的生成列、隐藏列及约束语义会阻止同步。
 
 本地锁使用 `proper-lockfile` 的原子目录与续期租约，进程崩溃后残留租约在 10 秒后过期。PostgreSQL 在同一 session 持锁并执行所有工作。SQLite 文件库额外按真实文件路径加锁，覆盖不同 checkout；原生 better-sqlite3 会自动提供文件名；没有 `name` 的程序化包装器须在 `SqliteSqlExecutor` 第二个构造参数传入数据库文件路径。不要手动删除仍被持有的租约目录。
 

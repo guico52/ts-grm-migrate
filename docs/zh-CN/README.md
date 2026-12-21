@@ -352,7 +352,7 @@ PostgreSQL、SQLite、SQL Server 在同一事务内执行迁移 SQL 并记录成
 - Oracle 迁移文件支持以分号分隔的 SQL，正确保留字符串、标识符、注释中的分号；
   PL/SQL、SQL*Plus 指令暂不支持，会在执行文件前拒绝。SQL Server 文件使用 SQL 批次，
   不支持客户端的 `GO` 分隔符。
-- MySQL 暂不支持 MariaDB、生成列、隐藏列及特殊索引。
+- 未发布的 MySQL 引擎支持存储生成列和单表达式非唯一索引。暂不支持 MariaDB、虚拟生成列、隐藏列及复杂索引。
 
 ### 容器集成测试
 

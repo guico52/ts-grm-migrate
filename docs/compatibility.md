@@ -39,3 +39,15 @@ Clean package installation and native model-loading checks passed with ts-grm `0
 ## Framework-agnostic DDL entry
 
 `ts-grm-migrate/ddl` is available since `0.1.0-alpha.11`. It does not load models, connect to a database, or import `@ts-grm/*`, so the ORM peer range above does not apply to it; its `Schema` and `Diff` declarations are self-contained. The entry is verified by `tests/ddl-isolation.test.ts` (source and built declaration graphs) and `yarn test:ddl-package` (plain install without the ORM, browser-target bundling, and Bun execution). Browser, Web Worker, and Deno execution are not part of CI.
+
+## Unreleased feature boundaries
+
+| Feature | Scope and limits |
+| --- | --- |
+| PostgreSQL 17 and MySQL 8.4 | Stored generated columns and single-expression B-tree indexes. Handle mixed indexes, changed generated expressions and MySQL unique functional indexes manually. Visible in-scope views, user triggers and partitioning block automatic synchronization. Grant catalog visibility. |
+| Native types | Under the physical table in metadata, use native per column for generated expressions, an existing PostgreSQL enum name with using, or an array of MySQL enum labels. Set expressions by index name for one expression per index. Supply trusted SQL only. |
+| Production planning | The impacts field of plan provides catalog estimates and lock/rewrite guidance. Only PostgreSQL and MySQL query statistics. A null or unknown value indicates missing information. Recommendations do not guarantee nonblocking execution. |
+| Batches | Transactional data changes, failure rollback and cursor resumption are exercised on SQLite, PostgreSQL, MySQL InnoDB, SQL Server and Oracle. Dialect-specific DDL transaction limits still apply. |
+| External adapters | The independent ddl entry exports version 1 SchemaAdapter, adaptSchema and checkAdapter. The checker repeats adaptation, validates references and checks snapshot and DDL consistency. Verify semantics on the target engine separately. See the [example](examples/adapter.ts). |
+
+See [workflows](workflows.md). Run `corepack yarn build && corepack yarn test:bundle` to exercise standalone installation outside the application.

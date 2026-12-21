@@ -322,7 +322,7 @@ Current limits:
 - Oracle explicitly rejects virtual and hidden columns; index-organized, nested, and temporary tables; special, expression, and descending indexes; and deferred constraints.
 - Both reject cross-schema foreign keys and disabled or unvalidated constraints. CHECK expressions receive conservative normalization; equivalent expressions are not guaranteed to compare as equal.
 - Oracle migration files may contain semicolon-separated SQL, including semicolons inside strings, identifiers, and comments. PL/SQL and SQL*Plus directives are rejected before execution. SQL Server files use SQL batches; the client-side `GO` separator is unsupported.
-- MySQL support does not include MariaDB, generated or hidden columns, or special indexes.
+- The unreleased MySQL engine supports stored generated columns and single-expression nonunique indexes. MariaDB, virtual or hidden columns and complex indexes remain unsupported.
 
 ### Container integration tests
 

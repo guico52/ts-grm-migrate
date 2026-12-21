@@ -60,8 +60,8 @@ Only PostgreSQL accepts the first three directives. Assertions require a single-
 | Tested environment | Read | Generate and execute | Manual or refused |
 | --- | --- | --- | --- |
 | SQLite / better-sqlite3 | Keys, CHECK, partial indexes | Basic tables, guarded rebuild, copy, index restoration and FK check | Triggers, views and AUTOINCREMENT can block rebuilds. Memory replay refuses ATTACH and VACUUM |
-| PostgreSQL 17 | Enum type names, partial indexes | Ordinary constraints, indexes, comments | Hand-write enum definitions, USING and concurrent indexes |
-| MySQL 8.4 | Character sets, collations | Ordinary InnoDB tables, indexes, comments | Generated columns refused. Verify ALGORITHM=INPLACE and LOCK=NONE per operation |
+| PostgreSQL 17 | Enum type names, partial indexes | Ordinary constraints, indexes, comments | Explicit USING for existing enums. Hand-write enum definitions and concurrent indexes |
+| MySQL 8.4 | Character sets, collations | Ordinary InnoDB tables, indexes, comments | Stored generated columns supported. Virtual generated columns refused. Verify ALGORITHM=INPLACE and LOCK=NONE per operation |
 | SQL Server 2022 | Identity, named defaults | Ordinary single-schema tables and constraints | Cross-schema FKs refused. Change Identity manually |
 | Oracle Free 23 | Identity, ordinary constraints | Ordinary tables and indexes | Write Sequence SQL manually. Run PL/SQL blocks externally |
 
@@ -105,3 +105,39 @@ Run `tgm generate --draft -n init`, edit `<migrationsDir>/.drafts/<id>/migration
 ### Machine-readable workflows
 
 All operational commands support `--json`. Keep configuration and model imports silent. Avoid `--detail`, `--interactive` and `--markdown` in this mode. The CLI emits one summary and omits SQL, generated source and raw driver errors. Seed child streams are disabled and its exit code is preserved. Destructive confirmations are noninteractive. In addition to the common fields, inspect `reviews` for lint and pending plans, `risks` for model plans, `history` for migration history, `replayed` for verification, `differences` for diff, `migrationId` for new files and `tables` for pull. Additional failure reasons include `review_required`, `risk` and `cancelled`. A plan digest identifies the reviewed content and does not grant approval.
+
+## Team workflows and production recovery (unreleased)
+
+### Setup and review
+
+After installing the dependencies, run `tgm init --dialect sqlite`. Other templates support postgres, mysql, mssql and oracle. Existing configuration and starter files are protected. Server templates read JSON connection settings from TGM_DATABASE. Review the model and configuration, run `tgm generate -n init`, then `sh tgm-ci.sh`. Investigate lint findings individually. Empty replay cannot establish data safety.
+
+- `tgm graph --out history.html --other ../feature/migrations` shows the shared prefix and both branches offline. Omit --other for local execution order only.
+- `tgm lint --sarif review.sarif` produces editor findings at lexical statement starts. File diagnostics use line one. Reports contain migration names and relative paths without SQL text.
+- `tgm conflicts --other ../feature/migrations` checks object overlap, references and unknown SQL. Only after confirming the incoming suffix was never shared or deployed, run `tgm rebase --other ../feature/migrations --unpublished --target memory`. It replays both orders separately and creates an incoming draft only if the structures agree. Review the merged model before finalizing. Keep originals. Split data changes, policy headers and conflicts manually. Static analysis cannot infer every runtime dependency.
+- Use `tgm pull --merge --out models.ts --write` from the first generation onward. Keep the adjacent `.tgm-bases/` directory. Git performs a three-way text merge, refusing conflicts or missing bases. Omit --write to preview. Type-check and reconcile the result.
+
+### Controlled rollback
+
+Back up first and exercise each `rollback/<id>.sql` on a copy. Run `tgm rollback --steps 2 --preview`, inspect the reverse order, then run `tgm rollback --steps 2 --digest <approved-digest>`. The default is one step. Alternatively use --to with the applied ID to retain, or root for all. Missing, empty or changed scripts prevent execution. Each script commits independently. On failure check status and actual rows. Use resolve --rolled-back after confirming the previous state or resolve --applied if the original migration remains fully effective. Repair partial changes first. Preview again after recovery. Rolled-back migrations become pending.
+
+### Data backfills
+
+Create the progress table with reviewed SQL. Exclude its physical name via excludeTables or model it explicitly. Unquoted Oracle table names are uppercase. Use transactional storage.
+
+```sql
+CREATE TABLE tgm_progress (
+  job_id varchar(80) PRIMARY KEY,
+  digest varchar(64) NOT NULL,
+  position_value decimal(18,0) NOT NULL,
+  finished int NOT NULL
+);
+```
+
+Run `tgm data --id names --script ./names.mts --lockfile yarn.lock --batches 10 --json` until done is true. The default limit is one batch. Default-export an async DataBatch function taking the transaction connection and a cursor starting at zero. Return a strictly increasing safe integer, or null on completion. Use only idempotent DML on that connection. Each batch commits with its cursor. Resume with the same ID after interruption. A changed entry script or lockfile stops resumption. Use frozen installs and pin local helpers separately. The digest covers only the entry script and lockfile. Avoid module-level writes, DDL, manual commits and external side effects.
+
+### Deployment artifacts and compact history
+
+`tgm bundle --plan review.json.verified.json --out deploy-dir --json` packages SQL, the frozen model, runtime and npm lock. Keep bundleDigest separately in trusted storage. Authenticate the artifact before running npm ci in its directory. Supply TGM_BUNDLE_SHA and TGM_DATABASE securely and set TGM_ACCEPT_RISK to the approved plan digest only when required. Run node deploy.mjs with a compatible Node and driver environment. Checksums cannot authenticate the launcher itself.
+
+Use `tgm squash --through <id> --preview` for a prefix of at least two files. Replace --preview with --out and a new directory to create the copy. Omit --through for the entire history. The SQL is retained in a single execution unit with different transaction boundaries. Policy files, nested compaction and automatic rollback across a compacted prefix are unsupported. Retain the original directory and recovery scripts. Test fresh and populated copies before switching migrationsDir. An exact legacy prefix skips the combined file. Partial databases must finish that prefix with the original files first. Regenerate review plans after switching.
