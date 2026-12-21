@@ -1,0 +1,31 @@
+{
+  "name": "ts-grm-migrate-review",
+  "displayName": "ts-grm-migrate Review",
+  "version": "0.0.0",
+  "publisher": "ts-grm-migrate",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "main": "./extension.cjs",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "tgm.review",
+        "title": "TGM: Load SARIF from Workspace"
+      },
+      {
+        "command": "tgm.preview",
+        "title": "TGM: Preview SQL Replacement"
+      },
+      {
+        "command": "tgm.apply",
+        "title": "TGM: Apply Preview to Editor"
+      }
+    ]
+  }
+}

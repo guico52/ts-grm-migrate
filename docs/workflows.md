@@ -181,3 +181,7 @@ Configure tenants as a record of aliases to {database, schema?} sharing the proj
 An optional trusted deploymentPolicy function receives a frozen {version:1, dialect, id, checksum, statements} per pending SQL file. Only literal true allows normal deploy checks to continue. Exceptions deny execution. Policies also apply to replay. Bundles refuse policies they cannot carry. This is a deployment hook, not a sandbox or permission system for direct dev, push, data or manual recovery.
 
 The [Drizzle SQLite adapter](./examples/drizzle.mjs) exercises integer primary keys and integer/text columns in an isolated consumer without ts-grm. Run `corepack yarn test:ddl-package` to check snapshot conversion and SQLite catalog output. Extend the adapter before using other constraints or defaults.
+
+### Schema and editor review
+
+Run `graph --out review.html` for a local before/after table with foreign keys. An absent parent snapshot or a merge shows the current inventory only. Expressions and defaults are hidden. Open the repository's `extensions/vscode` directory in an Extension Development Host (`code --extensionDevelopmentPath=/absolute/path/to/extensions/vscode /project`). From the project root run `lint --sarif review.sarif`, then use **TGM: Load SARIF from Workspace**. Open the target SQL, choose **TGM: Preview SQL Replacement** and select another SQL file. **TGM: Apply Preview to Editor** requires confirmation and unchanged documents. It edits the buffer without running SQL or saving the file.

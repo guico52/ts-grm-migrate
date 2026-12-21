@@ -525,3 +525,46 @@ it('compares tenants, stops on a failed canary and retries a selected set withou
   await cfg('input=>Object.isFrozen(input)&&Object.isFrozen(input.statements)');
   expect((await cli('deploy')).ok).toBe(true);
 });
+
+it('escapes object names and relationships and hides SQL literals in schema comparisons', async () => {
+  const { schemaChanges } = await import('../src/reports');
+  const schema = (type: string) => ({
+    tables: [
+      {
+        name: '<script>',
+        columns: [
+          {
+            name: 'a&b',
+            type,
+            nullable: true,
+            default: "'secret'",
+            autoIncrement: false,
+            ordinal: 1,
+            length: undefined,
+            comment: undefined,
+          },
+        ],
+        constraints: [
+          {
+            kind: 'FOREIGN_KEY' as const,
+            columns: ['a&b'],
+            name: 'fk',
+            referencedTable: '<parent>',
+            referencedColumns: ['id'],
+            deferrable: false,
+            cascade: 'NONE' as const,
+            onDelete: 'NO_ACTION' as const,
+            implicit: undefined,
+          },
+        ],
+        indexes: [],
+      },
+    ],
+  });
+  const first = schemaChanges(undefined, schema('integer'));
+  expect(first).toContain('a&amp;b → &lt;parent&gt;');
+  expect(first).not.toMatch(/secret|<script>/);
+  expect(schemaChanges(schema('integer'), schema('text'))).toContain(
+    'integer NULL</td><td>text NULL',
+  );
+});

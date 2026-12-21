@@ -253,7 +253,7 @@ export async function workflow(
     }
     if (command === 'graph') {
       const { graph } = await import('./reports.js');
-      const summary = await graph(cwd, files, dialect, flags);
+      const summary = await graph(cwd, files, points, dialect, flags);
       log(JSON.stringify(summary));
       report?.({ summary });
       return 0;

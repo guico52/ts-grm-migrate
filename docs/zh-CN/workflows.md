@@ -185,3 +185,7 @@ CREATE TABLE tgm_progress (
 可配置可信 deploymentPolicy 函数。每个待部署文件传入冻结的 {version:1,dialect,id,checksum,statements}，只有返回布尔 true 才继续内置检查。异常时拒绝，重放也适用。无法携带策略的 bundle 拒绝生成。该钩子只管部署，不为 dev、push、data 或手工恢复提供权限控制。
 
 [Drizzle SQLite 适配示例](../examples/drizzle.mjs) 覆盖整数主键和 integer/text 列。运行 `corepack yarn test:ddl-package` 可在没有 ts-grm 的隔离项目中验证快照往返和 SQLite 目录。使用其他约束或默认值前需扩展映射。
+
+### Schema 与编辑器审查
+
+`graph --out review.html` 展示前后差异和外键。缺少父快照或遇到合并时只列当前对象，隐藏表达式与默认值。通过 `code --extensionDevelopmentPath=/绝对路径/extensions/vscode /项目` 加载仓库内扩展。在项目根目录运行 `lint --sarif review.sarif`，执行 **TGM: Load SARIF from Workspace** 定位诊断。打开目标 SQL，再用 **TGM: Preview SQL Replacement** 选择候选文件。**TGM: Apply Preview to Editor** 仅在确认且两个文档均未改变时替换缓冲区，不主动保存或执行 SQL。
