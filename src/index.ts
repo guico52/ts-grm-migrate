@@ -146,4 +146,5 @@ export {
 } from './store.js';
 export type { TablePattern } from './table-filter.js';
 export type { AuditSink } from './telemetry.js';
+export { type Metrics, prometheusSink } from './telemetry.js';
 export type { WriteContext, WriteGuards, WriteOperation } from './write-policy.js';

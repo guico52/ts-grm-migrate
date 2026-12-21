@@ -197,3 +197,35 @@ export function telemetry(
     },
   };
 }
+
+// Prometheus text exposition, one bounded series per operation and metric.
+// @see https://prometheus.io/docs/instrumenting/exposition_formats/
+export function prometheusSink(
+  send: (text: string) => Promise<void>,
+  onFailure?: () => void,
+): AuditSink {
+  return async (event) => {
+    if (!['succeeded', 'failed'].includes(event.state)) return;
+    if (!['deploy', 'fleet', 'data', 'rollback', 'bundle'].includes(event.operation))
+      throw invalid();
+    const samples = [
+      ['duration_seconds', event.durationMs / 1000],
+      ['lock_wait_seconds', event.lockWaitMs / 1000],
+      ['batches', event.batches],
+      ['migrations', event.migrations],
+      ['failures', event.failures],
+    ] as const;
+    if (samples.some(([, v]) => !Number.isFinite(v) || v < 0)) throw invalid();
+    const body = samples
+      .map(
+        ([key, value]) =>
+          `# TYPE tgm_last_${key} gauge\ntgm_last_${key}{operation="${event.operation}"} ${value}\n`,
+      )
+      .join('');
+    try {
+      await send(body);
+    } catch {
+      onFailure?.();
+    }
+  };
+}

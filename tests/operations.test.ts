@@ -1377,3 +1377,17 @@ it('links entity and dependency navigation and compares selected versions offlin
     false,
   );
 });
+it('bounds metric labels and isolates optional export errors', async () => {
+  const { telemetry, prometheusSink } = await import('../src/telemetry');
+  const lost = vi.fn();
+  const outputs: string[] = [];
+  const sink = prometheusSink(async (body) => {
+    outputs.push(body);
+    throw Error('secret');
+  }, lost);
+  for (const tenant of ['one', 'two'])
+    await telemetry(root, null, sink, tenant).track('deploy', async () => true);
+  expect(lost).toHaveBeenCalledTimes(2);
+  expect(outputs.join('')).not.toMatch(/one|two|secret|target|actor|tenant/);
+  expect(outputs[0]).toContain('tgm_last_duration_seconds{operation="deploy"}');
+});
