@@ -183,3 +183,5 @@ CREATE TABLE tgm_progress (
 在 tenants 中用别名映射到 {database, schema?}，共用方言和模型。运行 `fleet --tenants a,b --concurrency 2 --json` 只读比较版本、待执行数量及已应用快照漂移。按同一 Schema 和审核计划分组，加 --require-plan verified.json 和需要的 --accept-risk 摘要才会部署。默认先验证第一个租户，--canary N 指定首批数量，失败停止放量。复核后用 retry 返回的别名重新选择。各库独立提交。
 
 可配置可信 deploymentPolicy 函数。每个待部署文件传入冻结的 {version:1,dialect,id,checksum,statements}，只有返回布尔 true 才继续内置检查。异常时拒绝，重放也适用。无法携带策略的 bundle 拒绝生成。该钩子只管部署，不为 dev、push、data 或手工恢复提供权限控制。
+
+[Drizzle SQLite 适配示例](../examples/drizzle.mjs) 覆盖整数主键和 integer/text 列。运行 `corepack yarn test:ddl-package` 可在没有 ts-grm 的隔离项目中验证快照往返和 SQLite 目录。使用其他约束或默认值前需扩展映射。
