@@ -259,8 +259,7 @@ function named(value: unknown): boolean {
   );
 }
 
-// Resolve versions only on error. Package exports do not expose package.json.
-function metadataError(location: string): Error {
+export function peerVersions() {
   function version(name: string): string {
     try {
       const file = findPackageJSON(name, import.meta.url);
@@ -270,7 +269,11 @@ function metadataError(location: string): Error {
     }
     return '?';
   }
-  return diagnostic('vendor_ts_grm_1', location, version('@ts-grm/core'), version('@ts-grm/sql'));
+  return { core: version('@ts-grm/core'), sql: version('@ts-grm/sql') };
+}
+function metadataError(location: string): Error {
+  const { core, sql } = peerVersions();
+  return diagnostic('vendor_ts_grm_1', location, core, sql);
 }
 
 /** 上游 0.0.13 把 FLOAT 拼成了 flat；修正只放在上游适配边界这一处。

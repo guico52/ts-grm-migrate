@@ -6,6 +6,7 @@ const en = {
 Usage: tgm <command> [options]
 
 Commands:
+  doctor                       Check project and database readiness without writes
   pull [--tables A,B]          Preview models [--out path --write]
   rollback [--steps N | --to ID]  Review --preview then execute --digest SHA256
   data --id ID --script file.mts --lockfile path [--batches N]  Resume data migration
@@ -148,6 +149,7 @@ const zhCN = {
 用法: tgm <命令> [选项]
 
 命令:
+  doctor                       只读检查项目、数据库和隔离重放环境
   pull [--tables A,B]          预览反向模型 [--out path --write]
   rollback [--steps N | --to ID]  先 --preview 再以 --digest SHA256 执行
   data --id ID --script file.mts --lockfile path [--batches N]  继续数据迁移

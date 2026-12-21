@@ -141,3 +141,7 @@ CREATE TABLE tgm_progress (
 `tgm bundle --plan review.json.verified.json --out deploy-dir --json` 从已验证计划生成 SQL、模型快照、运行时代码与 npm 锁文件。在可信存储中单独保留 bundleDigest。校验交付来源后在新目录执行 npm ci。通过安全环境变量传入 TGM_BUNDLE_SHA 和 TGM_DATABASE，需人工批准时额外传入 TGM_ACCEPT_RISK（计划摘要），再执行 node deploy.mjs。部署机需要兼容的 Node 与数据库驱动安装环境。摘要不能认证启动程序本身。
 
 `tgm squash --through <id> --preview` 检查至少两个文件的前缀，改用 --out 加新目录生成副本。省略 --through 时处理全部。SQL 正文保留并合并为一个执行单元，事务边界会改变。不合并策略文件或已压缩前缀，不支持跨压缩点自动回退。保留老目录及回退脚本，分别验证空库和旧库副本后再切换 migrationsDir。完整匹配旧摘要的数据库跳过合并文件，部分应用的数据库必须先用原目录完成该前缀。切换后重新生成审查清单。
+
+### 环境诊断
+
+在可信项目中运行 `tgm doctor --json`，检查已加载的 Node 和 ORM 版本、驱动解析、模型、文件历史、快照、数据库目录读取及应用记录。待执行文件、缺失末尾快照以及服务端隔离重放所需容器不可用仅提示，检查失败返回 1。读取成功不能证明拥有 DDL 权限。诊断不会创建缺失的 SQLite 文件，配置与模型仍会执行应用代码。

@@ -29,6 +29,7 @@ import { deploymentGuard, workflow, workflowCommands } from './workflow.js';
 export type { ParsedArgs, RunOptions } from './cli/types.js';
 
 const commands = [
+  'doctor',
   'init',
   'data',
   'rollback',
@@ -271,6 +272,7 @@ async function execute(
     data: ['id', 'script', 'lockfile', 'batches'],
     rollback: ['steps', 'to', 'preview', 'digest'],
     deploy: ['strict', 'require-plan', 'accept-risk'],
+    doctor: [],
     validate: [],
     status: ['strict'],
     check: [],
@@ -291,6 +293,13 @@ async function execute(
   }
   if ((command === 'dev' || command === 'push') && config.renames?.length)
     throw diagnostic('rename_requires_generate');
+  if (command === 'doctor') {
+    const { doctor } = await import('./doctor.js');
+    const summary = await doctor({ ...config, language }, cwd);
+    for (const c of summary.checks) log([c.status, c.name, c.hint].filter(Boolean).join(' '));
+    report?.({ summary, reason: 'diagnostic_failed' });
+    return summary.checks.some((c) => c.status === 'fail') ? 1 : 0;
+  }
   if (workflowCommands.includes(command))
     return workflow(command, flags, { ...config, language }, cwd, log, report);
   if (command === 'seed') {

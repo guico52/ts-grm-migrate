@@ -192,3 +192,18 @@ it('exports escaped branch graphs and SQL-free editor findings at statement line
     3,
   );
 });
+it('diagnoses project readiness without writing history or exposing paths', async () => {
+  const result = await cli('doctor');
+  expect(result).toMatchObject({ ok: true, pending: 0, driver: 'better-sqlite3' });
+  expect(db.prepare('select * from sqlite_master').all()).toHaveLength(0);
+  await writeFile(path.join(dir, '001.sql'), 'create table t(n int)');
+  expect((await cli('doctor')).checks).toContainEqual(
+    expect.objectContaining({ name: 'snapshot', status: 'warn' }),
+  );
+  await writeFile(path.join(dir, '001.snapshot.json'), 'not-json-secret');
+  const error = await cli('doctor');
+  expect(error.ok).toBe(false);
+  expect(JSON.stringify(error)).not.toContain(root);
+  expect(JSON.stringify(error)).not.toContain('not-json-secret');
+  expect((await cli('doctor', '--force')).ok).toBe(false);
+});
