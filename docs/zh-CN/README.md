@@ -8,6 +8,8 @@
 
 ## JSON 操作协议预览
 
+先看[中文规范与核心抽象](protocol.md)。构建后运行 `node docs/examples/orders.history.mjs`，可以观察同一张订单表如何跨三个版本保存、重放、复用旧名称并生成增量 SQL。
+
 `json-operation` 分支新增了实验性入口 `ts-grm-migrate/protocol`，供客户端在内存中编辑数据库结构。客户端按名称提交操作，引擎分配稳定的对象 ID、展开复合操作并检查依赖。字段改名后，外键、索引和结构化 CHECK 仍然引用原字段。
 
 在本分支安装依赖并执行 `npm run build` 后，可以在仓库根目录用 Node ESM 运行下面的例子。

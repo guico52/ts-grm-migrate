@@ -10,9 +10,14 @@ export {
   type Table,
 } from './protocol/catalog.js';
 export {
+  catalogSchema,
+  type OperationHistory,
   type OperationLog,
   operationLog,
+  operationLogSchema,
   parseCatalog,
+  parseOperationLog,
+  replayHistory,
   replayOperations,
 } from './protocol/history.js';
 export { ProtocolError, parseChangeSet, parseQuery } from './protocol/input.js';

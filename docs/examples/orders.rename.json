@@ -1,0 +1,18 @@
+{
+  "protocolVersion": 1,
+  "kind": "changeset",
+  "id": "orders-v2",
+  "baseRevision": 1,
+  "operations": [
+    { "op": "table.rename", "target": "orders", "name": "purchases" },
+    { "op": "table.rename", "target": "purchases", "name": "sales_orders" },
+    {
+      "op": "table.alter",
+      "target": "sales_orders",
+      "operations": [
+        { "op": "column.rename", "target": "user_id", "name": "buyer_id" },
+        { "op": "column.rename", "target": "buyer_id", "name": "member_id" }
+      ]
+    }
+  ]
+}

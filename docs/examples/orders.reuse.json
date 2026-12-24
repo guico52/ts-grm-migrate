@@ -1,0 +1,24 @@
+{
+  "protocolVersion": 1,
+  "kind": "changeset",
+  "id": "orders-v3",
+  "baseRevision": 2,
+  "operations": [
+    {
+      "op": "table.alter",
+      "target": "sales_orders",
+      "operations": [
+        {
+          "op": "column.create",
+          "name": "user_id",
+          "definition": { "type": "int64", "nullable": true }
+        },
+        {
+          "op": "index.create",
+          "name": "idx_sales_orders_user_id",
+          "definition": { "columns": ["user_id"] }
+        }
+      ]
+    }
+  ]
+}

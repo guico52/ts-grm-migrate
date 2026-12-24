@@ -8,6 +8,8 @@ Start from an empty database, or adopt supported existing tables with `tgm basel
 
 ## JSON operations preview
 
+The [protocol and history guide](docs/protocol.md) covers the JSON contracts and the Node-only `ts-grm-migrate/operation-store` entry. After building, run `node docs/examples/orders.history.mjs` to follow a column through three revisions, reopen its history and compile only pending changes.
+
 The `json-operation` branch adds an experimental `ts-grm-migrate/protocol` entry for tools that edit a schema in memory. Clients can submit names and compact definitions. The engine assigns stable object IDs, expands compound changes and checks dependencies before returning the next catalog. Renaming a column keeps its foreign keys, indexes and structured checks attached.
 
 After installing the checkout's dependencies and running `npm run build`, run this example from the repository root in Node ESM.

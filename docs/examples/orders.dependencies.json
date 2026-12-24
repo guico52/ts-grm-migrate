@@ -1,0 +1,8 @@
+{
+  "protocolVersion": 1,
+  "kind": "query",
+  "source": "working",
+  "op": "object.dependencies",
+  "target": { "table": "sales_orders", "column": "member_id" },
+  "select": { "name": true, "kind": true }
+}

@@ -20,6 +20,10 @@
       "import": "./dist/vendor/rename-patches.mjs",
       "require": "./dist/vendor/rename-patches.mjs"
     },
+    "./operation-store": {
+      "types": "./dist/operation-store.d.mts",
+      "import": "./dist/operation-store.mjs"
+    },
     "./compiler": {
       "types": "./dist/compiler.d.mts",
       "import": "./dist/compiler.mjs"
