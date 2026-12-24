@@ -20,6 +20,7 @@ import { ServerDdlGenerator } from '../src/server/ddl';
 import { ServerMigrationHistoryStore } from '../src/server/history';
 import { ServerSql } from '../src/server/sql';
 import { checksumOf, FileMigrationStore } from '../src/store';
+import { verifyCompiler } from './compiler-server';
 
 for (const dialect of ['mssql', 'oracle'] as const) {
   const prefix = dialect === 'mssql' ? 'MSSQL' : 'ORACLE';
@@ -72,6 +73,8 @@ for (const dialect of ['mssql', 'oracle'] as const) {
       sql = new ServerSql(dialect, schema);
       ddl = new ServerDdlGenerator(dialect, schema);
     });
+    it('executes the JSON orders plan in an isolated schema', async () =>
+      verifyCompiler(executor, dialect, schema));
     afterEach(async () => {
       if (dialect === 'mssql' && executor) {
         // 清理只限于本测试随机创建的 schema。

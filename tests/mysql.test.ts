@@ -11,6 +11,7 @@ import { MysqlIntrospector } from '../src/introspector/mysql';
 import { Migrator } from '../src/migrator';
 import { createRuntime } from '../src/runtime';
 import { checksumOf, DatabaseMigrationHistoryStore, FileMigrationStore } from '../src/store';
+import { verifyCompiler } from './compiler-server';
 
 const run = process.env.MYSQL_HOST ? describe : describe.skip;
 run.sequential('MySQL 端到端迁移', () => {
@@ -46,6 +47,8 @@ run.sequential('MySQL 端到端迁移', () => {
       }
     }
   });
+  it('executes the JSON orders plan in an isolated database', async () =>
+    verifyCompiler(executor, 'mysql', database));
   it('dev 建表、重复运行幂等', async () => {
     const config = {
       dialect: 'mysql' as const,

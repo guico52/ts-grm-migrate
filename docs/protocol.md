@@ -83,7 +83,7 @@ Use `int16`, `int32`, `int64`, `float32`, `float64`, `decimal`, `string`, `fixed
 
 ## Compile to DDL
 
-Use `ts-grm-migrate/compiler` for an offline preview against a known catalog. The compiler accepts a JSON string or a parsed document. It never opens a database or executes SQL.
+Use `ts-grm-migrate/compiler` for an offline preview against a known catalog. The compiler accepts a JSON string or a parsed document. Compilation never opens a database. The optional inspection and SQLite execution functions accept an existing connection.
 
 ```js
 import { readFileSync } from 'node:fs';
@@ -101,18 +101,43 @@ for (const plan of [pg, sqlite]) {
 }
 ```
 
-Both calls return the next logical `catalog`, the complete atomic `operations`, the chosen `dialect` and an ordered array of SQL `statements` without terminators. `compileChangeSet` also returns the normalized `changeset`. A retry against the resulting catalog emits no SQL. Keep the previous catalog until the corresponding deployment succeeds. A plan assumes the database matches that previous catalog. It cannot detect drift or predict whether existing rows satisfy a new constraint.
+Both calls return the next logical `catalog`, the complete atomic `operations`, the chosen `dialect` and an ordered array of SQL `statements` without terminators. `compileChangeSet` also returns the normalized `changeset`. A retry against the resulting catalog emits no SQL. Keep the previous catalog until deployment succeeds. Use a catalog that describes the actual starting database, including the names assigned to constraints.
 
-New tables use their final definitions. Creating and dropping the same new table emits no SQL. Existing tables follow operation order. Adjacent renames of one ID become one statement. Swaps through temporary names and dropping and recreating a name retain their distinct operations. The `drops` array flags emitted table and column removals by operation ID, quoted table and optional column name. Inspect type changes, new constraints and `warnings` separately.
+## Execution and risk review
 
-| Capability | PostgreSQL | SQLite |
-| --- | --- | --- |
-| Tables, columns, primary and unique keys, structured checks, composite indexes with ASC/DESC | Qualified names in existing schemas | Default logical schema `public` |
-| Foreign keys at creation | Added after all tables exist, including cycles | Inline. Enable `PRAGMA foreign_keys=ON` on the connection |
-| Table and column rename or drop | Native | Native on modern SQLite with DROP COLUMN support |
-| Add a column | Native | Nullable or a non-null constant default, no new identity |
-| Modify a column | Type, nullability, defaults and comments. Type changes require an implicit or assignment cast | Metadata comments only |
-| Modify an index | Rename or replace | Drop and recreate |
-| Modify a constraint | Rename or replace. Remove dependent foreign keys first | Requires a table rebuild and is rejected |
+1. Compile from a change set or a verified log. Keep the same change ID when retrying. The selected database schema must already exist.
+2. Review `steps` in order. Each has an `id`, `phase`, `operationIds`, `dependsOn` and one or more `statements`. Dependencies form a serial chain. The planner can detach affected keys and indexes before alterations, restore them afterwards and install server foreign keys last. New tables use their final definitions. Adjacent renames of one ID become one statement. Name swaps retain their intermediate names.
+3. Review `risks`, `warnings` and `drops`. The last array flags physical table and column removals. Each risk carries a code, object ID and originating operation ID. A destructive change requires review even on an empty table.
+4. Optionally call `await inspectDdlPlan(plan, connection)` using a read-only adapter with `query(sql)` returning a promise of `{ rows }`. It returns a new `{ status, risks }` report. It leaves the plan unchanged. Inspectors count NULLs, duplicate groups, orphan rows, CHECK violations, oversized values and some numeric conversions using the names that existed before any renames. A probe can scan an entire table. Concurrent writes can invalidate a result.
+5. Resolve blocked or unknown checks and review the remaining risks before running any DDL. Compilation and inspection alone never deploy changes. Use one connection and execute each SQL string separately, in order. Advance the saved catalog only after verifying success.
 
-Both dialects use text with a check for enums. Changing an existing identity or enum definition raises `unsupported_ddl`. SQLite accepts the default identity sequence on a single integer primary key, stores temporal values, UUIDs and JSON as text, and cannot guarantee fixed decimal precision. Timezone-aware timestamps and fixed-width padding are rejected on SQLite. Physical name collisions raise `physical_name_conflict`. No partial plan is returned on compilation errors.
+| Status in descending priority | Meaning |
+| --- | --- |
+| `blocked` | A count is positive. Resolve the conflicting data first. |
+| `unknown` | A probe is pending, unavailable, failed, or cannot model the change. |
+| `review` | Manual assessment is needed for operations such as drops, type changes, copies and implicit commits. |
+| `clear` | No outstanding risk was detected by these checks. Drift, permissions, locks and concurrent changes still matter. |
+
+The built-in inspector and SQLite runner accept only locally compiled plans. Serialize an operation log for transport, validate it and recompile at the destination. A log checksum detects accidental modification and does not establish authorization. SQL in an external plan must never be treated as trusted input.
+
+### Dialect boundaries
+
+| Dialect | Logical `public` maps to | Transaction mode | Behavior |
+| --- | --- | --- | --- |
+| `postgres` | `public` | `transactional` | Schema-qualified DDL, identity, JSONB, comments and native renames. Type changes need an assignment or implicit cast. |
+| `sqlite` | Main database | `transactional` or `sqlite_guarded` | Inline foreign keys, single integer identity primary key, index replacement and optional guarded copies. Only the default logical schema is supported. |
+| `mysql` | Current database | `implicit_commit` | InnoDB, AUTO_INCREMENT, full definitions on [MODIFY](https://dev.mysql.com/doc/refman/8.4/en/alter-table.html) and separate DROP forms for keys and checks. Target MySQL 8.0.16 or later with enforced checks. |
+| `mssql` | `dbo` | `transactional` | Bracket quoting, Unicode literals, IDENTITY, ID-based default constraint names and [sp_rename](https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-rename-transact-sql). Comments remain in the catalog. |
+| `oracle` | Current user | `implicit_commit` | Quoted names, NUMBER, VARCHAR2, identity, comments, [constraints](https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/constraint.html) and MODIFY. Use an Oracle installation with 128-byte identifier support. |
+
+For `transactional` server plans the caller controls the transaction. For `implicit_commit` plans prepare recovery checkpoints and record each successful statement. After a partial failure, compare the actual database to the starting catalog before retrying. Replaying a plan blindly can repeat a committed change.
+
+Unsupported operations fail compilation with `unsupported_ddl`. Examples include Oracle ON UPDATE actions and TIME columns, SQL Server RESTRICT, MySQL SET DEFAULT, backslash literals with unknown MySQL SQL mode and unsupported identity changes. Physical name collisions raise `physical_name_conflict`. Explicit schema names other than `public` are quoted as supplied on server dialects.
+
+### SQLite table rebuilds
+
+Both compiler functions accept a fourth argument `{ sqliteRebuild: true }`. Leave it off to reject changes requiring a copy. SQLite stores dates, times, UUIDs and JSON as text. NUMERIC affinity cannot guarantee fixed precision. Timezone-aware timestamps and fixed-width padding are rejected.
+
+For a reviewed guarded plan, call `executeSqlitePlan(db, plan)` on a dedicated, idle, synchronous better-sqlite3 connection. Never concatenate the statement list for a guarded plan. The runner preserves the connection's foreign-key mode, opens an immediate transaction, checks source definitions and indexes against compiler output, copies retained columns by ID, restores indexes and checks foreign keys before commit. It preserves a surviving AUTOINCREMENT high-water mark and ordinary hidden rowids when accessible. A failure rolls back the transaction.
+
+The guard is conservative. Temporary objects, views, triggers, unmanaged indexes, schema mismatches, unsafe connection modes and conversions needing a custom backfill may prevent a copy. Resolve these conditions separately. No automatic cast or data repair is attempted. See [SQLite's generalized ALTER TABLE procedure](https://www.sqlite.org/lang_altertable.html#otheralter).

@@ -36,7 +36,9 @@ console.log(items[0].name, next.operations[0].target.id === items[0].id);
 // sales_orders true
 ```
 
-只编辑内存中的结构时，可以使用 `ts-grm-migrate/protocol` 的 `applyChangeSet`。`ts-grm-migrate/compiler` 还能生成 PostgreSQL 或 SQLite 的 SQL，全程无需连接数据库。执行前请检查 `warnings` 和 `drops`。SQLite 中需要重建表的操作会报 `unsupported_ddl`。已发布的 alpha.11 暂不包含这两个入口。详见[转译说明](../protocol.md#compile-to-ddl)和[完整订单表示例](../examples/orders.changeset.json)。
+只编辑内存中的结构时，可以使用 `ts-grm-migrate/protocol` 的 `applyChangeSet`。`ts-grm-migrate/compiler` 支持离线生成 PostgreSQL、SQLite、MySQL、SQL Server 和 Oracle 的迁移计划。执行前请查看 `steps`、`transaction`、`risks` 和 `drops`。调用 `inspectDdlPlan(plan, connection)` 可在原库只读检查空值、重复键、孤立外键和类型收窄等风险。
+
+SQLite 重建表需要显式传入第四个参数 `{ sqliteRebuild: true }`，并使用 `executeSqlitePlan(db, plan)` 执行，不能直接拼接 SQL。MySQL 和 Oracle 的 DDL 可能隐式提交，需要提前准备恢复方案。已发布的 alpha.11 暂不包含这两个入口。详见[执行计划与风险说明](../protocol.md#execution-and-risk-review)和[完整订单表示例](../examples/orders.changeset.json)。
 
 ## 功能清单
 

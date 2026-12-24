@@ -36,7 +36,9 @@ console.log(items[0].name, next.operations[0].target.id === items[0].id);
 // sales_orders true
 ```
 
-Use `applyChangeSet` from `ts-grm-migrate/protocol` to edit the catalog alone. `ts-grm-migrate/compiler` also generates SQL for `postgres` or `sqlite` without connecting to a database. Review `warnings` and `drops` before applying SQL. SQLite changes that require a table rebuild raise `unsupported_ddl`. Both entries are available in this checkout and absent from the published alpha.11. See the [compiler reference](docs/protocol.md#compile-to-ddl) and [orders example](docs/examples/orders.changeset.json).
+Use `applyChangeSet` from `ts-grm-migrate/protocol` to edit the catalog alone. `ts-grm-migrate/compiler` generates offline plans for `postgres`, `sqlite`, `mysql`, `mssql` and `oracle`. Review `steps`, `transaction`, `risks` and `drops`. Call `inspectDdlPlan(plan, connection)` to count existing rows that conflict with proposed constraints. Table copies require explicit `{ sqliteRebuild: true }` and the guarded SQLite runner.
+
+Both entries are available in this checkout and absent from the published alpha.11. See the [execution and risk guide](docs/protocol.md#execution-and-risk-review) and [orders example](docs/examples/orders.changeset.json).
 
 ## Features
 
