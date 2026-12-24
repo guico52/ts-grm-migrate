@@ -1,4 +1,4 @@
-import { constraintName, type DdlContext, type DdlGenerator } from '../ddl.js';
+import { constraintName, type DdlContext, type DdlGenerator, indexKeys } from '../ddl.js';
 import { diagnostic } from '../diagnostics/error.js';
 import type { AlterTable, Diff } from '../diff/types.js';
 import type { Column, Constraint, Index, Schema, Table } from '../schema/model.js';
@@ -242,7 +242,7 @@ export class ServerDdlGenerator implements DdlGenerator {
   }
   private index(table: string, idx: Index): string {
     if (idx.predicate && this.dialect === 'oracle') throw diagnostic('server_ddl_6');
-    return `create ${idx.unique ? 'unique ' : ''}index ${this.dialect === 'mssql' ? this.sql.identifier(idx.name) : this.sql.table(idx.name)} on ${this.sql.table(table)} (${idx.columns.map((c) => this.sql.identifier(c)).join(', ')})${idx.predicate ? ` where ${idx.predicate}` : ''}`;
+    return `create ${idx.unique ? 'unique ' : ''}index ${this.dialect === 'mssql' ? this.sql.identifier(idx.name) : this.sql.table(idx.name)} on ${this.sql.table(table)} (${indexKeys(idx, (c) => this.sql.identifier(c))})${idx.predicate ? ` where ${idx.predicate}` : ''}`;
   }
 }
 

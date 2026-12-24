@@ -253,11 +253,15 @@ export class SqliteIntrospector implements Introspector {
       const indexDetails = await this._options.query.query(
         `pragma index_xinfo(${quoteForPragma(name)})`,
       );
+      const orders = indexDetails.rows
+        .filter((r) => Number(r['key']) === 1)
+        .sort((a, b) => Number(a.seqno) - Number(b.seqno))
+        .map((r) => (Number(r.desc) === 1 ? ('desc' as const) : ('asc' as const)));
       const unsupported = indexDetails.rows.some(
         (r) =>
           Number(r['key']) === 1 &&
           (Number(r['cid']) < 0 ||
-            Number(r['desc']) !== 0 ||
+            (origin === 'u' && Number(r['desc']) !== 0) ||
             asString(r['coll']).toUpperCase() !== 'BINARY'),
       );
       const where = tokens.findIndex((t) => t.toLowerCase() === 'where');
@@ -273,6 +277,7 @@ export class SqliteIntrospector implements Introspector {
         indexes.push({
           name,
           ...(unsupported ? { unsupported: 'SQLITE_SPECIAL_INDEX' } : {}),
+          ...(!unsupported && orders.includes('desc') ? { orders } : {}),
           columns,
           unique: Number(row['unique']) === 1,
           // 即使模型不管理索引，也保留部分索引的谓词。

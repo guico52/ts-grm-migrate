@@ -324,6 +324,7 @@ function indexKey(index: Index, dialect: DialectName, types: ReadonlyMap<string,
   return JSON.stringify([
     index.unique,
     index.columns,
+    index.columns.map((_, i) => index.orders?.[i] ?? 'asc'),
     index.expression ? checkKey(index.expression, dialect, types) : undefined,
     index.predicate === undefined ? undefined : checkKey(index.predicate, dialect, types),
   ]);

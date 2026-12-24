@@ -80,3 +80,39 @@ Use `int16`, `int32`, `int64`, `float32`, `float64`, `decimal`, `string`, `fixed
 ```
 
 `changeSetSchema()` and `querySchema()` export JSON Schema from the runtime definitions. `parseChangeSet()` and `parseQuery()` validate document structure. Reference binding, type compatibility and dependency checks run during application. Handle `ProtocolError.code` and `path` for client feedback. A failed change leaves the input catalog intact.
+
+## Compile to DDL
+
+Use `ts-grm-migrate/compiler` for an offline preview against a known catalog. The compiler accepts a JSON string or a parsed document. It never opens a database or executes SQL.
+
+```js
+import { readFileSync } from 'node:fs';
+import { emptyCatalog, operationLog } from 'ts-grm-migrate/protocol';
+import { compileChangeSet, compileOperationLog } from 'ts-grm-migrate/compiler';
+
+const base = emptyCatalog();
+const input = readFileSync('docs/examples/orders.changeset.json', 'utf8');
+const pg = compileChangeSet(base, input, 'postgres');
+const log = JSON.stringify(operationLog(base, pg));
+const sqlite = compileOperationLog(base, log, 'sqlite');
+for (const plan of [pg, sqlite]) {
+  console.log(plan.dialect, plan.warnings, plan.drops);
+  console.log(plan.statements.join(';\n'));
+}
+```
+
+Both calls return the next logical `catalog`, the complete atomic `operations`, the chosen `dialect` and an ordered array of SQL `statements` without terminators. `compileChangeSet` also returns the normalized `changeset`. A retry against the resulting catalog emits no SQL. Keep the previous catalog until the corresponding deployment succeeds. A plan assumes the database matches that previous catalog. It cannot detect drift or predict whether existing rows satisfy a new constraint.
+
+New tables use their final definitions. Creating and dropping the same new table emits no SQL. Existing tables follow operation order. Adjacent renames of one ID become one statement. Swaps through temporary names and dropping and recreating a name retain their distinct operations. The `drops` array flags emitted table and column removals by operation ID, quoted table and optional column name. Inspect type changes, new constraints and `warnings` separately.
+
+| Capability | PostgreSQL | SQLite |
+| --- | --- | --- |
+| Tables, columns, primary and unique keys, structured checks, composite indexes with ASC/DESC | Qualified names in existing schemas | Default logical schema `public` |
+| Foreign keys at creation | Added after all tables exist, including cycles | Inline. Enable `PRAGMA foreign_keys=ON` on the connection |
+| Table and column rename or drop | Native | Native on modern SQLite with DROP COLUMN support |
+| Add a column | Native | Nullable or a non-null constant default, no new identity |
+| Modify a column | Type, nullability, defaults and comments. Type changes require an implicit or assignment cast | Metadata comments only |
+| Modify an index | Rename or replace | Drop and recreate |
+| Modify a constraint | Rename or replace. Remove dependent foreign keys first | Requires a table rebuild and is rejected |
+
+Both dialects use text with a check for enums. Changing an existing identity or enum definition raises `unsupported_ddl`. SQLite accepts the default identity sequence on a single integer primary key, stores temporal values, UUIDs and JSON as text, and cannot guarantee fixed decimal precision. Timezone-aware timestamps and fixed-width padding are rejected on SQLite. Physical name collisions raise `physical_name_conflict`. No partial plan is returned on compilation errors.

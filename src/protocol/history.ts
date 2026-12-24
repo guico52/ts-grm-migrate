@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { sha256Hex } from '../support/sha256.js';
 import { type AtomicOperation, type ChangeResult, Draft } from './apply.js';
 import { bindMember } from './bind.js';
-import { type Catalog, resolveTable } from './catalog.js';
+import { type Catalog, type CatalogObject, resolveTable } from './catalog.js';
 import { canonical, documentValue, requireThat, validationError } from './input.js';
 import { definitions, id, name, PROTOCOL_VERSION } from './language.js';
 
@@ -52,6 +52,19 @@ export type OperationLog = Omit<z.infer<typeof envelope>, 'operations'> & {
 const encode = (data: unknown) => JSON.stringify(canonical(data));
 const fingerprint = (data: unknown) => sha256Hex(encode(data));
 
+function verifyBinding(objects: readonly CatalogObject[], item: CatalogObject) {
+  if (item.kind === 'table') {
+    requireThat(!item.dependencies.length, 'invalid_history', item.name);
+    return;
+  }
+  const bound = bindMember(objects, resolveTable(objects, { id: item.tableId }), item);
+  requireThat(
+    encode(bound) === encode(item),
+    'invalid_history',
+    `Expected bound references and defaults for ${item.name}`,
+  );
+}
+
 /** Validate a serialized catalog before using any of its fields to render SQL. */
 export function parseCatalog(input: unknown): Catalog {
   const parsed = catalogSchema.safeParse(documentValue(input));
@@ -70,21 +83,7 @@ export function parseCatalog(input: unknown): Catalog {
     requireThat(item.id.startsWith('obj_'), 'invalid_identity', item.id);
     draft.record('create', item);
   }
-  for (const item of catalog.objects) {
-    if (item.kind === 'table') requireThat(!item.dependencies.length, 'invalid_history', item.name);
-    else {
-      const bound = bindMember(
-        catalog.objects,
-        resolveTable(catalog.objects, { id: item.tableId }),
-        item,
-      );
-      requireThat(
-        encode(bound) === encode(item),
-        'invalid_history',
-        `Expected bound references and defaults for ${item.name}`,
-      );
-    }
-  }
+  for (const item of catalog.objects) verifyBinding(catalog.objects, item);
   draft.validate();
   return catalog;
 }
@@ -112,11 +111,18 @@ export function operationLog(base: Catalog, result: ChangeResult): OperationLog 
 }
 
 export function replayOperations(base: Catalog, input: unknown): Catalog {
+  return replayBound(base, input).catalog;
+}
+
+export function replayBound(
+  base: Catalog,
+  input: unknown,
+): Pick<ChangeResult, 'catalog' | 'operations'> {
   const parsed = envelope.safeParse(documentValue(input));
   if (!parsed.success) validationError(parsed.error);
   const { digest, ...log } = parsed.data as OperationLog;
   requireThat(fingerprint(log) === digest, 'invalid_history', 'Operation log content changed');
-  if (fingerprint(base) === log.resultDigest) return base;
+  if (fingerprint(base) === log.resultDigest) return { catalog: base, operations: [] };
   requireThat(
     log.baseRevision === base.revision &&
       fingerprint(base) === log.baseDigest &&
@@ -159,6 +165,8 @@ export function replayOperations(base: Catalog, input: unknown): Catalog {
           event.id,
         );
     }
+    // Even a short-lived definition can become an intermediate SQL statement.
+    if (after && action !== 'rename') verifyBinding(draft.objects, after);
     draft.record(action, item);
     requireThat(encode(draft.log.at(-1)) === encode(event), 'invalid_history', event.id);
   }
@@ -171,5 +179,5 @@ export function replayOperations(base: Catalog, input: unknown): Catalog {
     },
   });
   requireThat(fingerprint(catalog) === log.resultDigest, 'invalid_history', log.id);
-  return catalog;
+  return { catalog, operations: draft.log };
 }

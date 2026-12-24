@@ -215,6 +215,10 @@ function isIndex(value: unknown): boolean {
       (value.expression.trim() !== '' && Array.isArray(columns) && columns.length === 0)) &&
     isOptionalString(value.unsupported) &&
     isStringArray(columns) &&
+    (value.orders === undefined ||
+      (Array.isArray(value.orders) &&
+        value.orders.length === columns.length &&
+        value.orders.every((o) => o === 'asc' || o === 'desc'))) &&
     isBoolean(unique) &&
     isOptionalString(predicate) &&
     (value.implicit === undefined || isBoolean(value.implicit))

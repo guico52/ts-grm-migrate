@@ -200,11 +200,12 @@ select
   c.relname as table_name,
   i.relname as name,
   ix.indisunique as is_unique,
+  array(select case when opt=3 then 'desc' else 'asc' end from unnest(ix.indoption) opt) as key_orders,
   pg_get_expr(ix.indexprs,ix.indrelid) as expression,
   (am.amname <> 'btree' or (ix.indexprs is not null and ix.indnatts<>1) or ix.indnkeyatts <> ix.indnatts
    or not ix.indisvalid or not ix.indisready
    or coalesce((to_jsonb(ix)->>'indnullsnotdistinct')::boolean, false)
-   or exists (select 1 from unnest(ix.indoption) opt where opt <> 0)
+   or exists (select 1 from unnest(ix.indoption) opt where opt not in (0,3) or (ix.indexprs is not null and opt<>0))
    or exists (select 1 from unnest(ix.indclass) as cls(class_oid) join pg_opclass op on op.oid = cls.class_oid where not op.opcdefault)
    or exists (select 1 from unnest(ix.indkey, ix.indcollation) as k(attnum, coll_oid) join pg_attribute a on a.attrelid = ix.indrelid and a.attnum = k.attnum where k.coll_oid <> a.attcollation)) as unsupported,
   pg_get_expr(ix.indpred, ix.indrelid) as predicate,
@@ -336,7 +337,14 @@ function toConstraint(row: Row): Constraint | null {
 }
 
 function toIndex(row: Row): Index {
+  const orders =
+    row.key_orders == null
+      ? []
+      : asStringArray(row.key_orders).map((s) =>
+          s === 'desc' ? ('desc' as const) : ('asc' as const),
+        );
   return {
+    ...(!row.expression && orders.includes('desc') ? { orders } : {}),
     name: asString(row['name']),
     ...(row['unsupported'] === true ? { unsupported: 'POSTGRES_SPECIAL_INDEX' } : {}),
     ...(row.expression ? { expression: asString(row.expression) } : {}),

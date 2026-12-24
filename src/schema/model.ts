@@ -148,6 +148,8 @@ export interface CheckConstraint {
 }
 
 export interface Index {
+  /** Positional ordering of ordinary keys. An omitted order is ascending. */
+  readonly orders?: readonly ('asc' | 'desc')[];
   readonly expression?: string;
   /** 无法安全表示或重新生成的 catalog 特性。 */
   readonly unsupported?: string;

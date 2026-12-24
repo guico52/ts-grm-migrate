@@ -4,6 +4,7 @@ import {
   constraintName,
   constraintSql,
   createTableSql,
+  indexKeys,
   quoteIdentifier,
 } from '../ddl.js';
 import { diagnostic } from '../diagnostics/error.js';
@@ -227,7 +228,7 @@ export class PostgresDdlGenerator implements DdlGenerator {
     switch (idx.kind) {
       case 'ADD_INDEX':
         return [
-          `create ${idx.index.unique ? 'unique ' : ''}index ${q(idx.index.name)} on ${table} (${idx.index.expression ? `(${idx.index.expression})` : idx.index.columns.map(q).join(', ')})${idx.index.predicate ? ` where ${idx.index.predicate}` : ''}`,
+          `create ${idx.index.unique ? 'unique ' : ''}index ${q(idx.index.name)} on ${table} (${idx.index.expression ? `(${idx.index.expression})` : indexKeys(idx.index, q)})${idx.index.predicate ? ` where ${idx.index.predicate}` : ''}`,
         ];
       case 'DROP_INDEX':
         return [`drop index ${q(idx.index.name)}`];

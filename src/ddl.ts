@@ -78,15 +78,19 @@ export function columnSql(column: Column, dialect: Dialect): string {
 
 /** ON DELETE 动作 → SQL 子句（空串 = 省略，方言默认行为） */
 export function onDeleteSql(onDelete: OnDelete): string {
+  return referentialActionSql('delete', onDelete);
+}
+
+export function referentialActionSql(event: 'delete' | 'update', onDelete: OnDelete): string {
   switch (onDelete) {
     case 'CASCADE':
-      return ' on delete cascade';
+      return ` on ${event} cascade`;
     case 'SET_NULL':
-      return ' on delete set null';
+      return ` on ${event} set null`;
     case 'SET_DEFAULT':
-      return ' on delete set default';
+      return ` on ${event} set default`;
     case 'RESTRICT':
-      return ' on delete restrict';
+      return ` on ${event} restrict`;
     case 'NO_ACTION':
       return '';
   }
@@ -189,7 +193,13 @@ export function constraintSql(constraint: Constraint, name: string): string {
   }
 }
 
+export function indexKeys(index: Index, quote: (name: string) => string = quoteIdentifier): string {
+  return index.columns
+    .map((name, i) => quote(name) + (index.orders?.[i] === 'desc' ? ' desc' : ''))
+    .join(', ');
+}
+
 /** PostgreSQL 与 SQLite 的独立索引 DDL。 */
 export function indexSql(table: string, index: Index): string {
-  return `create ${index.unique ? 'unique ' : ''}index ${quoteIdentifier(index.name)} on ${quoteIdentifier(table)} (${index.expression ? `(${index.expression})` : index.columns.map(quoteIdentifier).join(', ')})${index.predicate ? ` where ${index.predicate}` : ''}`;
+  return `create ${index.unique ? 'unique ' : ''}index ${quoteIdentifier(index.name)} on ${quoteIdentifier(table)} (${index.expression ? `(${index.expression})` : indexKeys(index)})${index.predicate ? ` where ${index.predicate}` : ''}`;
 }

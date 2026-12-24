@@ -5,7 +5,10 @@ export const name = z
   .string()
   .regex(/^[^\0]+$/)
   .refine((s) => s.trim().length > 0 && s !== '__proto__');
-export const id = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+export const id = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{1,128}$/)
+  .refine((s) => s !== '__proto__');
 const identity = z.strictObject({ id });
 const ref = z.union([name, identity]);
 const tableRef = z.union([ref, z.strictObject({ schema: name.optional(), table: name })]);

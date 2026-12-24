@@ -14,17 +14,20 @@ After installing the checkout's dependencies and running `npm run build`, run th
 
 ```js
 import { readFileSync } from 'node:fs';
-import { applyChangeSet, emptyCatalog, queryCatalog } from 'ts-grm-migrate/protocol';
+import { emptyCatalog, queryCatalog } from 'ts-grm-migrate/protocol';
+import { compileChangeSet } from 'ts-grm-migrate/compiler';
 
 const orders = readFileSync('docs/examples/orders.changeset.json', 'utf8');
-const initial = applyChangeSet(emptyCatalog(), orders);
-const next = applyChangeSet(initial.catalog, {
+const initial = compileChangeSet(emptyCatalog(), orders, 'postgres');
+const next = compileChangeSet(initial.catalog, {
   protocolVersion: 1, kind: 'changeset', id: 'rename-orders', baseRevision: 1,
   operations: [
     { op: 'table.rename', target: 'orders', name: 'purchases' },
     { op: 'table.rename', target: 'purchases', name: 'sales_orders' }
   ]
-});
+}, 'postgres');
+console.log(next.statements);
+// [ 'alter table "public"."orders" rename to "sales_orders"' ]
 const { items } = queryCatalog(next.catalog, {
   protocolVersion: 1, kind: 'query', source: 'working',
   op: 'table.get', target: 'sales_orders'
@@ -33,7 +36,7 @@ console.log(items[0].name, next.operations[0].target.id === items[0].id);
 // sales_orders true
 ```
 
-This preview runs without an ORM or database driver. It does not generate SQL or write to a database. The published alpha.11 package does not include this entry. See the [protocol reference](docs/protocol.md) and [complete orders example](docs/examples/orders.changeset.json).
+Use `applyChangeSet` from `ts-grm-migrate/protocol` to edit the catalog alone. `ts-grm-migrate/compiler` also generates SQL for `postgres` or `sqlite` without connecting to a database. Review `warnings` and `drops` before applying SQL. SQLite changes that require a table rebuild raise `unsupported_ddl`. Both entries are available in this checkout and absent from the published alpha.11. See the [compiler reference](docs/protocol.md#compile-to-ddl) and [orders example](docs/examples/orders.changeset.json).
 
 ## Features
 

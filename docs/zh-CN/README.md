@@ -14,17 +14,20 @@
 
 ```js
 import { readFileSync } from 'node:fs';
-import { applyChangeSet, emptyCatalog, queryCatalog } from 'ts-grm-migrate/protocol';
+import { emptyCatalog, queryCatalog } from 'ts-grm-migrate/protocol';
+import { compileChangeSet } from 'ts-grm-migrate/compiler';
 
 const orders = readFileSync('docs/examples/orders.changeset.json', 'utf8');
-const initial = applyChangeSet(emptyCatalog(), orders);
-const next = applyChangeSet(initial.catalog, {
+const initial = compileChangeSet(emptyCatalog(), orders, 'postgres');
+const next = compileChangeSet(initial.catalog, {
   protocolVersion: 1, kind: 'changeset', id: 'rename-orders', baseRevision: 1,
   operations: [
     { op: 'table.rename', target: 'orders', name: 'purchases' },
     { op: 'table.rename', target: 'purchases', name: 'sales_orders' }
   ]
-});
+}, 'postgres');
+console.log(next.statements);
+// [ 'alter table "public"."orders" rename to "sales_orders"' ]
 const { items } = queryCatalog(next.catalog, {
   protocolVersion: 1, kind: 'query', source: 'working',
   op: 'table.get', target: 'sales_orders'
@@ -33,7 +36,7 @@ console.log(items[0].name, next.operations[0].target.id === items[0].id);
 // sales_orders true
 ```
 
-该入口不需要 ORM 或数据库驱动。当前版本只在内存中处理结构，尚未接入 SQL 生成和数据库执行。已发布的 alpha.11 不含此入口。详见[协议说明](../protocol.md)和[完整订单表示例](../examples/orders.changeset.json)。
+只编辑内存中的结构时，可以使用 `ts-grm-migrate/protocol` 的 `applyChangeSet`。`ts-grm-migrate/compiler` 还能生成 PostgreSQL 或 SQLite 的 SQL，全程无需连接数据库。执行前请检查 `warnings` 和 `drops`。SQLite 中需要重建表的操作会报 `unsupported_ddl`。已发布的 alpha.11 暂不包含这两个入口。详见[转译说明](../protocol.md#compile-to-ddl)和[完整订单表示例](../examples/orders.changeset.json)。
 
 ## 功能清单
 

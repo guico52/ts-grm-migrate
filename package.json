@@ -20,6 +20,10 @@
       "import": "./dist/vendor/rename-patches.mjs",
       "require": "./dist/vendor/rename-patches.mjs"
     },
+    "./compiler": {
+      "types": "./dist/compiler.d.mts",
+      "import": "./dist/compiler.mjs"
+    },
     "./protocol": {
       "types": "./dist/protocol.d.mts",
       "import": "./dist/protocol.mjs"
@@ -98,6 +102,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.3.5",
+    "@electric-sql/pglite": "0.6.4",
     "@ts-grm/core": "^0.0.13",
     "@ts-grm/sql": "^0.0.13",
     "@types/better-sqlite3": "^7.6.13",

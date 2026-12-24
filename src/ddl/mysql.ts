@@ -1,5 +1,5 @@
 import type { DdlContext, DdlGenerator } from '../ddl.js';
-import { constraintName } from '../ddl.js';
+import { constraintName, indexKeys } from '../ddl.js';
 import { diagnostic } from '../diagnostics/error.js';
 import type { Diff } from '../diff/types.js';
 import {
@@ -133,7 +133,7 @@ export class MysqlDdlGenerator implements DdlGenerator {
         if (idx.kind === 'DROP_INDEX') dropKeys.push(`drop index ${q(idx.index.name)} on ${table}`);
         else
           addKeys.push(
-            `create ${indexSql(idx.index)} on ${table} (${idx.index.expression ? `(${idx.index.expression})` : idx.index.columns.map(q).join(', ')})`,
+            `create ${indexSql(idx.index)} on ${table} (${idx.index.expression ? `(${idx.index.expression})` : indexKeys(idx.index, q)})`,
           );
       }
       for (const col of change.columns) {
@@ -216,7 +216,7 @@ function createTable(table: Table): string {
   });
   for (const index of table.indexes)
     parts.push(
-      `${indexSql(index)} (${index.expression ? `(${index.expression})` : index.columns.map(q).join(', ')})`,
+      `${indexSql(index)} (${index.expression ? `(${index.expression})` : indexKeys(index, q)})`,
     );
   return `create table ${q(table.name)} (\n  ${parts.join(',\n  ')}\n) engine=InnoDB`;
 }

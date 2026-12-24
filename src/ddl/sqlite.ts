@@ -1,5 +1,5 @@
 import type { DdlContext, DdlGenerator, DdlGeneratorOptions } from '../ddl.js';
-import { columnSql, createTableSql, indexSql, quoteIdentifier } from '../ddl.js';
+import { columnSql, createTableSql, indexKeys, indexSql, quoteIdentifier } from '../ddl.js';
 import { diagnostic } from '../diagnostics/error.js';
 /** SQLite 支持普通的 CREATE TABLE、ADD COLUMN 和独立索引。
  * 重建表必须由执行器检查实时对象、恢复索引并核验外键。
@@ -177,7 +177,7 @@ export class SqliteDdlGenerator implements DdlGenerator {
       switch (idx.kind) {
         case 'ADD_INDEX':
           sql.push(
-            `create ${idx.index.unique ? 'unique ' : ''}index ${q(idx.index.name)} on ${table} (${idx.index.columns.map(q).join(', ')})${idx.index.predicate ? ` where ${idx.index.predicate}` : ''}`,
+            `create ${idx.index.unique ? 'unique ' : ''}index ${q(idx.index.name)} on ${table} (${indexKeys(idx.index, q)})${idx.index.predicate ? ` where ${idx.index.predicate}` : ''}`,
           );
           break;
         case 'DROP_INDEX':

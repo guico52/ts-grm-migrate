@@ -8,6 +8,7 @@ export default defineConfig({
     'src/publisher.ts',
     'src/ddl-entry.ts',
     'src/protocol.ts',
+    'src/compiler.ts',
     'src/vendor/rename-patches.ts',
   ],
   format: ['esm'],
