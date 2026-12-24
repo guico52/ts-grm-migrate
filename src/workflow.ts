@@ -452,7 +452,12 @@ export async function workflow(
             : point
               ? 'checkpoint'
               : 'SQL';
-        const row = [file.id, file.checksum.slice(0, 12), file.snapshotPath ?? '-', changes];
+        const row = [
+          file.id,
+          file.checksum.slice(0, 12),
+          file.snapshotPath?.split(path.sep).join('/') ?? '-',
+          changes,
+        ];
         log(
           flags.has('markdown')
             ? `| ${row.map((x) => x.replace(/[|<>\r\n]/g, ' ')).join(' | ')} |`

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { link, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { link, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { constraintName } from './ddl.js';
 import { ancestry, dependencyGraph } from './dependencies.js';
@@ -168,7 +168,14 @@ export async function publishCheckpoint(
         await writeFile(path.join(tmp, 'source.json'), `${JSON.stringify(provenance, null, 2)}\n`, {
           flag: 'wx',
         });
-      await rename(tmp, path.join(dir, `${point.id}.tgm`));
+      // Windows can replace a regular file when renaming a directory. Check
+      // under the workflow lock, including dangling links and empty directories.
+      const destination = path.join(dir, `${point.id}.tgm`);
+      const existing = await lstat(destination).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      if (existing) throw diagnostic('flow_store_1', point.id);
+      await rename(tmp, destination);
     }
   } finally {
     await rm(tmp, { recursive: true, force: true });

@@ -143,15 +143,16 @@ it('maps only a complete matching legacy prefix without duplicating data', async
     config = path.join(root, `${Math.random()}.mjs`);
     await writeFile(config, text);
   };
-  await switchTo(original.replace(dir, out));
+  const compact = original.replace(JSON.stringify(dir), JSON.stringify(out));
+  await switchTo(compact);
   expect((await cli('deploy')).diagnostic).toBe('squash_invalid');
   await switchTo(original);
   await cli('deploy');
-  await switchTo(original.replace(dir, out));
+  await switchTo(compact);
   expect((await cli('deploy')).applied).toEqual([]);
   expect((await cli('status', '--strict')).ok).toBe(true);
   expect(db.prepare('select * from t').all()).toEqual([{ n: 2 }, { n: 3 }]);
-  await switchTo(original.replace(dir, out).replace('db.sqlite', 'empty.sqlite'));
+  await switchTo(compact.replace('db.sqlite', 'empty.sqlite'));
   expect((await cli('deploy')).applied).toEqual(['001_squash', '003']);
 });
 it.each(['postgres', 'mysql', 'sqlite', 'mssql', 'oracle'])(
@@ -171,7 +172,7 @@ it('exports escaped branch graphs and SQL-free editor findings at statement line
   await mkdir(other);
   for (const d of [dir, other]) await writeFile(path.join(d, '001.sql'), 'create table t(n int);');
   await writeFile(
-    path.join(dir, '002_<secret>.sql'),
+    path.join(dir, process.platform === 'win32' ? '002_&secret&.sql' : '002_<secret>.sql'),
     "-- comment\n/* hidden */\nDELETE FROM t where n='private-literal';",
   );
   await writeFile(path.join(other, '003.sql'), 'drop table t;');
@@ -183,7 +184,7 @@ it('exports escaped branch graphs and SQL-free editor findings at statement line
     incoming: 1,
   });
   const content = await readFile(html, 'utf8');
-  expect(content).toContain('&lt;secret&gt;');
+  expect(content).toContain(process.platform === 'win32' ? '&amp;secret&amp;' : '&lt;secret&gt;');
   expect(content).not.toContain('private-literal');
   expect((await cli('lint', '--sarif', out)).reason).toBe('review_required');
   const report = await readFile(out, 'utf8');

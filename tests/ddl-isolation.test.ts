@@ -13,7 +13,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const root = path.resolve(new URL('..', import.meta.url).pathname);
+const root = path.resolve(import.meta.dirname, '..');
 
 /** Node 内建模块的裸名（`node:` 前缀由单独规则覆盖）。 */
 const NODE_BUILTINS = new Set([
