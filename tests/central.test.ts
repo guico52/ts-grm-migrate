@@ -101,7 +101,7 @@ it('converges independent central builds and refuses stale, rewritten and non-de
     expect(await readdir(path.join(root, 'b'))).toHaveLength(2);
     expect(await readdir(root)).not.toContain('untouched.db');
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 4 });
   }
 });
 
@@ -171,7 +171,7 @@ it('serializes workers, discards stale work, retries conditional updates and bui
       }),
     ).rejects.toThrow();
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 4 });
   }
 });
 it('blocks dependents while unrelated database modules still generate', async () => {
@@ -228,6 +228,6 @@ it('generates isolated module histories even when a sibling configuration fails'
     for (const id of ['first', 'second'])
       expect(await readdir(path.join(root, id, 'history'))).toHaveLength(1);
   } finally {
-    await rm(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 4 });
   }
 });
