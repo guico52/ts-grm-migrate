@@ -48,7 +48,7 @@ function validateName(objects: readonly CatalogObject[], item: CatalogObject) {
 }
 
 // Work on an isolated copy. Only publish after rechecking dependencies affected by edits.
-class Draft {
+export class Draft {
   readonly objects: CatalogObject[];
   readonly log: AtomicOperation[] = [];
   private readonly changeId: string;
@@ -59,7 +59,7 @@ class Draft {
   private nextId() {
     return sha256Hex(JSON.stringify([this.changeId, this.log.length]));
   }
-  private record(action: 'create' | 'alter' | 'rename' | 'drop', item: CatalogObject) {
+  record(action: 'create' | 'alter' | 'rename' | 'drop', item: CatalogObject) {
     const index = this.objects.findIndex((o) => o.id === item.id);
     const before = this.objects[index];
     requireThat(action === 'create' ? !before : before, 'invalid_identity', item.id);
@@ -90,7 +90,16 @@ class Draft {
   }
   private expand(table: Table, def: TableDefinition) {
     const primary: string[] = [];
-    for (const [name, field] of Object.entries(def.columns)) {
+    const order = def.columnOrder ?? Object.keys(def.columns);
+    requireThat(
+      order.length === Object.keys(def.columns).length &&
+        new Set(order).size === order.length &&
+        order.every((k) => Object.hasOwn(def.columns, k)),
+      'invalid_column_order',
+      table.name,
+    );
+    for (const name of order) {
+      const field = def.columns[name]!;
       const { primary: isKey, unique: _unique, index: _index, check: _check, ...column } = field;
       this.create(table, 'column', name, column);
       if (isKey) primary.push(name);
@@ -132,6 +141,7 @@ class Draft {
         columns: [local],
         references: { table: { id: parent.id }, columns: [ref] },
         onDelete: relation.onDelete ?? 'noAction',
+        onUpdate: relation.onUpdate ?? 'noAction',
       });
       if (relation.index)
         this.create(table, 'index', `idx_${table.name}_${name}`, { columns: [local] });
@@ -149,7 +159,13 @@ class Draft {
     const blocking = this.objects.filter(
       (o) => !ids.has(o.id) && o.dependencies.some((d) => ids.has(d)),
     );
-    requireThat(!blocking.length, 'dependency_exists', blocking.map((o) => o.name).join(', '));
+    if (blocking.length)
+      throw new ProtocolError(
+        'dependency_exists',
+        blocking.map((o) => o.name).join(', '),
+        '',
+        blocking.map(({ id, kind, name }) => ({ id, kind, name })),
+      );
     for (const child of owned.reverse()) this.record('drop', child);
     this.record('drop', item);
   }
@@ -223,7 +239,8 @@ class Draft {
           else next.comment = op.changes.comment;
           this.record('alter', next);
         }
-        for (const child of op.operations ?? []) this.child(child, table);
+        for (const [index, child] of (op.operations ?? []).entries())
+          atOperation(index, () => this.child(child, table));
         return;
       }
       default:
@@ -251,6 +268,21 @@ class Draft {
   }
 }
 
+function atOperation(index: number, fn: () => void) {
+  try {
+    fn();
+  } catch (e) {
+    if (e instanceof ProtocolError)
+      throw new ProtocolError(
+        e.code,
+        e.message,
+        ['operations', index, ...(e.path ? [e.path] : [])].join('.'),
+        e.dependencies,
+      );
+    throw e;
+  }
+}
+
 export function applyChangeSet(catalog: Catalog, input: unknown): ChangeResult {
   const parsed = parseChangeSet(input);
   const id = parsed.id ?? globalThis.crypto.randomUUID();
@@ -271,13 +303,7 @@ export function applyChangeSet(catalog: Catalog, input: unknown): ChangeResult {
   );
   const draft = new Draft(catalog, id);
   for (const [i, operation] of parsed.operations.entries()) {
-    try {
-      draft.apply(operation);
-    } catch (error) {
-      if (error instanceof ProtocolError)
-        throw new ProtocolError(error.code, error.message, `operations.${i}`);
-      throw error;
-    }
+    atOperation(i, () => draft.apply(operation));
   }
   draft.validate();
   return {

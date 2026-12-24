@@ -1,11 +1,11 @@
 import { z } from 'zod';
 
 export const PROTOCOL_VERSION = 1 as const;
-const name = z
+export const name = z
   .string()
   .regex(/^[^\0]+$/)
   .refine((s) => s.trim().length > 0 && s !== '__proto__');
-const id = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+export const id = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const identity = z.strictObject({ id });
 const ref = z.union([name, identity]);
 const tableRef = z.union([ref, z.strictObject({ schema: name.optional(), table: name })]);
@@ -36,22 +36,52 @@ const literal = z.union([
 ]);
 const defaultValue = z.union([literal, z.strictObject({ fn: z.literal('currentTimestamp') })]);
 
-const comparisons = ['eq', 'ne', 'lt', 'lte', 'gt', 'gte'] as const;
-type Comparison = (typeof comparisons)[number];
-type Operand = z.infer<typeof literal> | { column: Reference } | { self: true };
+export type Literal = z.infer<typeof literal>;
+type Binary<K extends string, T> = { [P in K]: Record<P, [T, T]> }[K];
+export type Operand =
+  | Literal
+  | { column: Reference }
+  | { self: true }
+  | { add: [Operand, Operand] }
+  | { sub: [Operand, Operand] }
+  | { mul: [Operand, Operand] }
+  | { div: [Operand, Operand] }
+  | { fn: 'abs' | 'lower' | 'upper' | 'length' | 'coalesce'; args: Operand[] };
 export type Expression =
-  | { [K in Comparison]: Record<K, [Operand, Operand]> }[Comparison]
+  | Binary<'eq' | 'ne' | 'lt' | 'lte' | 'gt' | 'gte' | 'like', Operand>
+  | { in: [Operand, Literal[]] }
+  | { notIn: [Operand, Literal[]] }
+  | { between: [Operand, Operand, Operand] }
+  | { isNull: Operand }
+  | { isNotNull: Operand }
   | { and: Expression[] }
   | { or: Expression[] }
   | { not: Expression };
-const operand = z.union([
-  literal,
-  z.strictObject({ column: ref }),
-  z.strictObject({ self: z.literal(true) }),
-]);
+const operand: z.ZodType<Operand> = z.lazy(() =>
+  z.union([
+    literal,
+    z.strictObject({ column: ref }),
+    z.strictObject({ self: z.literal(true) }),
+    z.strictObject({ add: pair }),
+    z.strictObject({ sub: pair }),
+    z.strictObject({ mul: pair }),
+    z.strictObject({ div: pair }),
+    z.strictObject({
+      fn: z.enum(['abs', 'lower', 'upper', 'length', 'coalesce']),
+      args: z.array(operand).min(1),
+    }),
+  ]),
+);
 const pair = z.tuple([operand, operand]);
+const membership = z.tuple([operand, z.array(literal).min(1)]);
 const expression: z.ZodType<Expression> = z.lazy(() =>
   z.union([
+    z.strictObject({ like: pair }),
+    z.strictObject({ in: membership }),
+    z.strictObject({ notIn: membership }),
+    z.strictObject({ between: z.tuple([operand, operand, operand]) }),
+    z.strictObject({ isNull: operand }),
+    z.strictObject({ isNotNull: operand }),
     z.strictObject({ eq: pair }),
     z.strictObject({ ne: pair }),
     z.strictObject({ gt: pair }),
@@ -135,10 +165,12 @@ const relation = z.strictObject({
   join: z.strictObject({ column: name, referencedColumn: name }).optional(),
   index: z.boolean().optional(),
   onDelete: action.optional(),
+  onUpdate: action.optional(),
 });
 const table = z.strictObject({
   comment: z.string().optional(),
   columns: z.record(name, field),
+  columnOrder: z.array(name).min(1).optional(),
   primaryKey: key.extend({ name: name.optional() }).optional(),
   foreignKeys: z.record(name, foreignKey).optional(),
   uniques: z.record(name, key).optional(),
@@ -228,25 +260,63 @@ export type ChangeSet = z.infer<typeof changeset>;
 export type Operation = z.infer<typeof operation>;
 export type ChildOperation = z.infer<typeof childOperation>;
 
+const filter = z.strictObject({
+  name: name.optional(),
+  type: name.optional(),
+  nullable: z.boolean().optional(),
+  references: tableRef.optional(),
+});
 const queryHeader = {
   protocolVersion: z.literal(PROTOCOL_VERSION),
   kind: z.literal('query'),
   source: z.literal('working'),
+  select: z.record(name, z.literal(true)).optional(),
 };
 export const query = z.union([
   z.strictObject({ ...queryHeader, op: z.literal('table.get'), target: tableRef }),
   z.strictObject({
     ...queryHeader,
-    op: z.literal('object.dependencies'),
-    target: z.union([
-      identity,
-      z.strictObject({ schema: name.optional(), table: name, column: name }),
+    op: z.literal('table.find'),
+    where: z.strictObject({ name, schema: name.optional() }),
+  }),
+  z.strictObject({
+    ...queryHeader,
+    op: z.enum([
+      'column.list',
+      'index.list',
+      'foreignKey.list',
+      'unique.list',
+      'primaryKey.list',
+      'check.list',
+      'table.list',
     ]),
+    target: tableRef.optional(),
+    where: filter.optional(),
+  }),
+  z.strictObject({
+    ...queryHeader,
+    op: z.enum([
+      'column.get',
+      'index.get',
+      'foreignKey.get',
+      'unique.get',
+      'primaryKey.get',
+      'check.get',
+    ]),
+    target,
+    table: tableRef.optional(),
+  }),
+  z.strictObject({
+    ...queryHeader,
+    op: z.literal('object.dependencies'),
+    target,
+    direction: z.enum(['incoming', 'outgoing']).optional(),
     recursive: z.boolean().optional(),
   }),
   z.strictObject({
     ...queryHeader,
     op: z.literal('object.list'),
+    where: filter.optional(),
     objectKind: z
       .enum(['table', 'column', 'primaryKey', 'unique', 'foreignKey', 'check', 'index'])
       .optional(),

@@ -9,6 +9,12 @@ export {
   queryCatalog,
   type Table,
 } from './protocol/catalog.js';
+export {
+  type OperationLog,
+  operationLog,
+  parseCatalog,
+  replayOperations,
+} from './protocol/history.js';
 export { ProtocolError, parseChangeSet, parseQuery } from './protocol/input.js';
 export {
   type CatalogQuery,
@@ -19,7 +25,9 @@ export {
   changeSetSchema,
   type Definition,
   type Expression,
+  type Literal,
   type ObjectKind,
+  type Operand,
   type Operation,
   PROTOCOL_VERSION,
   querySchema,

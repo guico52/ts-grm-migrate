@@ -4,10 +4,17 @@ import { type CatalogQuery, type ChangeSet, changeset, query } from './language.
 export class ProtocolError extends Error {
   readonly code: string;
   readonly path: string;
-  constructor(code: string, detail: string, path = '') {
+  readonly dependencies: readonly { id: string; kind: string; name: string }[];
+  constructor(
+    code: string,
+    detail: string,
+    path = '',
+    dependencies: ProtocolError['dependencies'] = [],
+  ) {
     super(path ? `${path} — ${detail}` : detail);
     this.name = 'ProtocolError';
     this.code = code;
+    this.dependencies = dependencies;
     this.path = path;
   }
 }
@@ -41,7 +48,7 @@ function decode(text: string): unknown {
 }
 
 // Record key order never determines object identity. Preserve order only in arrays.
-function canonical(value: unknown, depth = 0): unknown {
+export function canonical(value: unknown, depth = 0): unknown {
   requireThat(depth <= 64, 'invalid_document', 'Maximum JSON depth is 64');
   if (
     value === null ||
@@ -78,15 +85,17 @@ export function validationError(error: ZodError): never {
   );
 }
 
+export function documentValue(input: unknown) {
+  return canonical(typeof input === 'string' ? decode(input) : input);
+}
 export function parseChangeSet(input: unknown): ChangeSet {
-  const document = typeof input === 'string' ? decode(input) : input;
-  const result = changeset.safeParse(canonical(document));
+  const result = changeset.safeParse(documentValue(input));
   if (!result.success) validationError(result.error);
   return result.data;
 }
 
 export function parseQuery(input: unknown): CatalogQuery {
-  const result = query.safeParse(canonical(typeof input === 'string' ? decode(input) : input));
+  const result = query.safeParse(documentValue(input));
   if (!result.success) validationError(result.error);
   return result.data;
 }

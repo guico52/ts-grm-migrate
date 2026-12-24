@@ -11,6 +11,19 @@ The `ts-grm-migrate/protocol` entry edits an in-memory catalog. It does not open
 
 Object IDs are derived from the change ID and the creation operation's ordinal. Object keys are sorted before expansion. Array order is significant. Use unique change IDs across clients. A newly created object gets a new identity even if it reuses an old name.
 
+## Replay by object ID
+
+```js
+import { applyChangeSet, emptyCatalog, operationLog, replayOperations } from 'ts-grm-migrate/protocol';
+
+const base = emptyCatalog();
+const result = applyChangeSet(base, orders); // the orders fixture, as JSON text
+const text = JSON.stringify(operationLog(base, result));
+const restored = replayOperations(base, text);
+```
+
+Store one log per accepted revision. Replay checks the version, content digest, base snapshot, individual operation IDs, before images and final snapshot. It consumes the bound objects directly, so name reuse and changes in shorthand expansion do not retarget old references. Replaying onto the exact resulting state is a no-op. Digests detect accidental edits and do not authenticate a publisher. Use `parseCatalog()` to check a serialized snapshot before use.
+
 ## Operations
 
 | Object | Supported actions | Notes |
@@ -45,15 +58,15 @@ Table names resolve in the indicated namespace. A short member name uses the enc
 }
 ```
 
-Create referenced objects first. A table creation expands column flags (`primary`, `unique`, `index`, `check`) and `manyToOne` into physical members of the logical catalog. The relationship shorthand creates a fresh column using the referenced key type, an FK and an optional index. For composite keys or shared columns use explicit foreign keys. Dropping a table removes owned members. Explicitly remove incoming dependencies before dropping an object.
+Create referenced objects first. An optional `columnOrder` must permute all explicitly declared columns. Inferred relation columns follow them. A table creation expands column flags (`primary`, `unique`, `index`, `check`) and `manyToOne` into physical members of the logical catalog. The relationship shorthand creates a fresh column using the referenced key type, an FK and an optional index. For composite keys or shared columns use explicit foreign keys. Dropping a table removes owned members. Explicitly remove incoming dependencies before dropping an object.
 
 ## Types and checks
 
-Use `int16`, `int32`, `int64`, `float32`, `float64`, `decimal`, `string`, `fixedString`, `text`, `boolean`, `enum`, `date`, `time`, `timestamp`, `uuid` or `json`. Use a tagged decimal string for precision and a tagged int64 string beyond the safe integer range. Timestamp defaults accept `{"fn":"currentTimestamp"}`. A field check may use `{"self":true}`. Table checks use `{"column":"amount"}`. Combine comparisons (`eq`, `ne`, `gt`, `gte`, `lt`, `lte`) with `and`, `or` and `not`. Native SQL expressions and dialect-specific overrides are outside this preview.
+Use `int16`, `int32`, `int64`, `float32`, `float64`, `decimal`, `string`, `fixedString`, `text`, `boolean`, `enum`, `date`, `time`, `timestamp`, `uuid` or `json`. Use a tagged decimal string for precision and a tagged int64 string beyond the safe integer range. Timestamp defaults accept `{"fn":"currentTimestamp"}`. A field check may use `{"self":true}`. Table checks use `{"column":"amount"}`. Combine comparisons (`eq`, `ne`, `gt`, `gte`, `lt`, `lte`) with `and`, `or` and `not`. Expressions support arithmetic (`add`, `sub`, `mul`, `div`), string and numeric functions (`lower`, `upper`, `length`, `abs`, `coalesce`), `isNull`, `isNotNull`, `between`, `like`, `in` and `notIn`. Foreign keys require matching types including precision, scale and enum labels. Native SQL expressions and dialect-specific overrides are outside this preview.
 
 ## Queries and diagnostics
 
-`queryCatalog(catalog, query)` returns `revision` and `items`. Use `table.get` for a table with its members, `object.list` with optional `table` and `objectKind`, or `object.dependencies` for incoming references.
+`queryCatalog(catalog, query)` returns `revision` and `items`. Use `table.get` for a table with its members, `object.list` with optional `table` and `objectKind`, or `object.dependencies` for incoming references. Set `direction` to `outgoing` for the reverse traversal. Use `table.find` with a name and optional schema, or member queries like `column.get` and `foreignKey.list`. A list supports exact `where` filters on name, type, nullable and referenced table. Supply `select: { name: true, type: true }` to project just those fields. A blocked deletion reports direct dependents in `ProtocolError.dependencies`.
 
 ```json
 {

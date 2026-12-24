@@ -1,0 +1,175 @@
+import { z } from 'zod';
+import { sha256Hex } from '../support/sha256.js';
+import { type AtomicOperation, type ChangeResult, Draft } from './apply.js';
+import { bindMember } from './bind.js';
+import { type Catalog, resolveTable } from './catalog.js';
+import { canonical, documentValue, requireThat, validationError } from './input.js';
+import { definitions, id, name, PROTOCOL_VERSION } from './language.js';
+
+const hash = z.string().regex(/^[0-9a-f]{64}$/);
+const revision = z.int().nonnegative();
+const base = { id, name, dependencies: z.array(id) };
+const object = z.union([
+  z.strictObject({
+    ...base,
+    kind: z.literal('table'),
+    schema: name,
+    comment: z.string().optional(),
+  }),
+  ...Object.entries(definitions).map(([kind, definition]) =>
+    z.strictObject({ ...base, kind: z.literal(kind), tableId: id, definition }),
+  ),
+]);
+const catalogSchema = z.strictObject({
+  revision,
+  objects: z.array(object),
+  applied: z.record(id, z.strictObject({ digest: hash, baseRevision: revision })),
+});
+const envelope = z.strictObject({
+  protocolVersion: z.literal(PROTOCOL_VERSION),
+  kind: z.literal('operationLog'),
+  id,
+  baseRevision: revision,
+  changeDigest: hash,
+  baseDigest: hash,
+  resultDigest: hash,
+  digest: hash,
+  operations: z
+    .array(
+      z.strictObject({
+        id: hash,
+        op: z.string(),
+        target: z.strictObject({ id }),
+        before: object.optional(),
+        after: object.optional(),
+      }),
+    )
+    .min(1),
+});
+export type OperationLog = Omit<z.infer<typeof envelope>, 'operations'> & {
+  operations: readonly AtomicOperation[];
+};
+const encode = (data: unknown) => JSON.stringify(canonical(data));
+const fingerprint = (data: unknown) => sha256Hex(encode(data));
+
+/** Validate a serialized catalog before using any of its fields to render SQL. */
+export function parseCatalog(input: unknown): Catalog {
+  const parsed = catalogSchema.safeParse(documentValue(input));
+  if (!parsed.success) validationError(parsed.error);
+  const catalog = parsed.data as Catalog;
+  const revisions = Object.values(catalog.applied).map((record) => record.baseRevision);
+  requireThat(
+    revisions.length === catalog.revision &&
+      new Set(revisions).size === revisions.length &&
+      revisions.every((n) => n < catalog.revision),
+    'invalid_history',
+    'Expected a contiguous revision history',
+  );
+  const draft = new Draft({ ...catalog, objects: [] }, 'validation');
+  for (const item of catalog.objects) {
+    requireThat(item.id.startsWith('obj_'), 'invalid_identity', item.id);
+    draft.record('create', item);
+  }
+  for (const item of catalog.objects) {
+    if (item.kind === 'table') requireThat(!item.dependencies.length, 'invalid_history', item.name);
+    else {
+      const bound = bindMember(
+        catalog.objects,
+        resolveTable(catalog.objects, { id: item.tableId }),
+        item,
+      );
+      requireThat(
+        encode(bound) === encode(item),
+        'invalid_history',
+        `Expected bound references and defaults for ${item.name}`,
+      );
+    }
+  }
+  draft.validate();
+  return catalog;
+}
+
+/** Save ID-bound operations independently of name resolution and shorthand expansion. */
+export function operationLog(base: Catalog, result: ChangeResult): OperationLog {
+  const { catalog, changeset, operations } = result;
+  const { id, baseRevision } = changeset;
+  requireThat(
+    operations.length && baseRevision === base.revision && catalog.revision === baseRevision + 1,
+    'invalid_history',
+    'Expected a new revision',
+  );
+  const body = {
+    protocolVersion: PROTOCOL_VERSION,
+    kind: 'operationLog',
+    id,
+    baseRevision,
+    operations,
+    changeDigest: catalog.applied[id]!.digest,
+    baseDigest: fingerprint(base),
+    resultDigest: fingerprint(catalog),
+  } as const;
+  return { ...body, digest: fingerprint(body) };
+}
+
+export function replayOperations(base: Catalog, input: unknown): Catalog {
+  const parsed = envelope.safeParse(documentValue(input));
+  if (!parsed.success) validationError(parsed.error);
+  const { digest, ...log } = parsed.data as OperationLog;
+  requireThat(fingerprint(log) === digest, 'invalid_history', 'Operation log content changed');
+  if (fingerprint(base) === log.resultDigest) return base;
+  requireThat(
+    log.baseRevision === base.revision &&
+      fingerprint(base) === log.baseDigest &&
+      !Object.hasOwn(base.applied, log.id),
+    'stale_revision',
+    log.id,
+  );
+  const draft = new Draft(base, log.id);
+  for (const event of log.operations) {
+    const { before, after } = event;
+    const item = after ?? before;
+    requireThat(item && event.target.id === item.id, 'invalid_history', event.id);
+    const action = !before
+      ? 'create'
+      : !after
+        ? 'drop'
+        : event.op.endsWith('.rename')
+          ? 'rename'
+          : 'alter';
+    if (action === 'create')
+      requireThat(item.id === `obj_${event.id}`, 'invalid_identity', item.name);
+    if (before && after) {
+      requireThat(
+        before.kind === after.kind && before.id === after.id,
+        'invalid_identity',
+        item.name,
+      );
+      requireThat(
+        before.kind === 'table'
+          ? after.kind === 'table' && before.schema === after.schema
+          : after.kind !== 'table' && before.tableId === after.tableId,
+        'invalid_history',
+        item.name,
+      );
+      if (action === 'alter') requireThat(before.name === after.name, 'invalid_history', event.id);
+      if (action === 'rename')
+        requireThat(
+          encode({ ...before, name: after.name }) === encode(after),
+          'invalid_history',
+          event.id,
+        );
+    }
+    draft.record(action, item);
+    requireThat(encode(draft.log.at(-1)) === encode(event), 'invalid_history', event.id);
+  }
+  const catalog = parseCatalog({
+    revision: base.revision + 1,
+    objects: draft.objects,
+    applied: {
+      ...base.applied,
+      [log.id]: { digest: log.changeDigest, baseRevision: base.revision },
+    },
+  });
+  requireThat(fingerprint(catalog) === log.resultDigest, 'invalid_history', log.id);
+  return catalog;
+}
