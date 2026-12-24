@@ -32,3 +32,7 @@
 物理表名的 glob 模式使用外部 MIT 许可的 `picomatch` 包编译。
 
 - @see https://github.com/micromatch/picomatch
+
+## Zod
+
+实验性协议入口使用 [Zod](https://github.com/colinhacks/zod)（MIT 许可）校验文档、推导 TypeScript 类型并导出 JSON Schema。

@@ -1,0 +1,45 @@
+{
+  "protocolVersion": 1,
+  "kind": "changeset",
+  "id": "orders-v1",
+  "baseRevision": 0,
+  "operations": [
+    {
+      "op": "table.create",
+      "name": "users",
+      "definition": {
+        "columns": {
+          "id": { "type": "int64", "primary": true, "identity": true },
+          "username": { "type": "string", "length": 64 }
+        }
+      }
+    },
+    {
+      "op": "table.create",
+      "name": "orders",
+      "definition": {
+        "columns": {
+          "id": { "type": "int64", "primary": true, "identity": true },
+          "order_no": { "type": "string", "length": 64, "unique": true },
+          "amount": {
+            "type": "decimal",
+            "precision": 18,
+            "scale": 2,
+            "default": { "decimal": "0.00" },
+            "check": { "gte": [{ "self": true }, 0] }
+          },
+          "status": { "type": "string", "length": 32, "default": "pending" },
+          "created_at": { "type": "timestamp", "default": { "fn": "currentTimestamp" } }
+        },
+        "relations": {
+          "user": { "kind": "manyToOne", "target": "users", "index": true }
+        },
+        "indexes": {
+          "idx_orders_status_time": {
+            "columns": ["status", { "column": "created_at", "order": "desc" }]
+          }
+        }
+      }
+    }
+  ]
+}

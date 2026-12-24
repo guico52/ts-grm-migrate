@@ -2,9 +2,38 @@
 
 English | [简体中文](docs/zh-CN/README.md)
 
-Database schema migrations for [ts-grm](https://github.com/babyfish-ct/ts-grm). Manage database versions with SQL migration files while keeping your ts-grm models as the source of truth. No separate schema file or code generation is required.
+Manage database schemas for [ts-grm](https://github.com/babyfish-ct/ts-grm) across PostgreSQL, MySQL, SQLite, SQL Server and Oracle. Generate reviewable SQL migrations from your models, track deployments and check the live database for drift. The [standalone DDL library](#framework-agnostic-ddl-ts-grm-migrateddl) also accepts plain schema objects.
 
 Start from an empty database, or adopt supported existing tables with `tgm baseline`. Use `excludeTables` with exact names, globs or RegExp to leave selected physical tables unmanaged. The unreleased build supports model generation for selected tables, offline migrations and isolated replay. See the [upgrade and deployment guide](docs/workflows.md).
+
+## JSON operations preview
+
+The `json-operation` branch adds an experimental `ts-grm-migrate/protocol` entry for tools that edit a schema in memory. Clients can submit names and compact definitions. The engine assigns stable object IDs, expands compound changes and checks dependencies before returning the next catalog. Renaming a column keeps its foreign keys, indexes and structured checks attached.
+
+After installing the checkout's dependencies and running `npm run build`, run this example from the repository root in Node ESM.
+
+```js
+import { readFileSync } from 'node:fs';
+import { applyChangeSet, emptyCatalog, queryCatalog } from 'ts-grm-migrate/protocol';
+
+const orders = readFileSync('docs/examples/orders.changeset.json', 'utf8');
+const initial = applyChangeSet(emptyCatalog(), orders);
+const next = applyChangeSet(initial.catalog, {
+  protocolVersion: 1, kind: 'changeset', id: 'rename-orders', baseRevision: 1,
+  operations: [
+    { op: 'table.rename', target: 'orders', name: 'purchases' },
+    { op: 'table.rename', target: 'purchases', name: 'sales_orders' }
+  ]
+});
+const { items } = queryCatalog(next.catalog, {
+  protocolVersion: 1, kind: 'query', source: 'working',
+  op: 'table.get', target: 'sales_orders'
+});
+console.log(items[0].name, next.operations[0].target.id === items[0].id);
+// sales_orders true
+```
+
+This preview runs without an ORM or database driver. It does not generate SQL or write to a database. The published alpha.11 package does not include this entry. See the [protocol reference](docs/protocol.md) and [complete orders example](docs/examples/orders.changeset.json).
 
 ## Features
 

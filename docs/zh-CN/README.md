@@ -2,10 +2,38 @@
 
 [English](../../README.md) | 简体中文
 
-[ts-grm](https://github.com/babyfish-ct/ts-grm) 的数据库 schema 迁移工具 —— 像 Prisma Migrate 那样管理数据库版本，
-但**模型就是你写的 ts-grm 代码**，不需要额外的 schema 文件，也没有代码生成步骤。
+面向 [ts-grm](https://github.com/babyfish-ct/ts-grm) 的数据库结构管理工具，支持 PostgreSQL、MySQL、SQLite、SQL Server 和 Oracle。可以从模型生成可审核的 SQL 迁移文件，记录部署历史，检查实际库与模型的差异。独立的 `ts-grm-migrate/ddl` 入口也可以直接接收普通 Schema 对象。
 
 支持从空数据库开始，也支持通过 `tgm baseline` 接管受支持的既有表。使用 `excludeTables` 的精确名称、glob 或 RegExp 可将指定物理表排除在管理范围外。未发布版本支持从部分表生成模型、离线生成迁移和隔离重放。见[升级与部署指南](workflows.md)。
+
+## JSON 操作协议预览
+
+`json-operation` 分支新增了实验性入口 `ts-grm-migrate/protocol`，供客户端在内存中编辑数据库结构。客户端按名称提交操作，引擎分配稳定的对象 ID、展开复合操作并检查依赖。字段改名后，外键、索引和结构化 CHECK 仍然引用原字段。
+
+在本分支安装依赖并执行 `npm run build` 后，可以在仓库根目录用 Node ESM 运行下面的例子。
+
+```js
+import { readFileSync } from 'node:fs';
+import { applyChangeSet, emptyCatalog, queryCatalog } from 'ts-grm-migrate/protocol';
+
+const orders = readFileSync('docs/examples/orders.changeset.json', 'utf8');
+const initial = applyChangeSet(emptyCatalog(), orders);
+const next = applyChangeSet(initial.catalog, {
+  protocolVersion: 1, kind: 'changeset', id: 'rename-orders', baseRevision: 1,
+  operations: [
+    { op: 'table.rename', target: 'orders', name: 'purchases' },
+    { op: 'table.rename', target: 'purchases', name: 'sales_orders' }
+  ]
+});
+const { items } = queryCatalog(next.catalog, {
+  protocolVersion: 1, kind: 'query', source: 'working',
+  op: 'table.get', target: 'sales_orders'
+});
+console.log(items[0].name, next.operations[0].target.id === items[0].id);
+// sales_orders true
+```
+
+该入口不需要 ORM 或数据库驱动。当前版本只在内存中处理结构，尚未接入 SQL 生成和数据库执行。已发布的 alpha.11 不含此入口。详见[协议说明](../protocol.md)和[完整订单表示例](../examples/orders.changeset.json)。
 
 ## 功能清单
 

@@ -3,7 +3,7 @@
   "version": "0.1.0-alpha.11",
   "packageManager": "yarn@4.1.0",
   "type": "module",
-  "description": "Schema migration engine for ts-grm — inspired by Prisma Migrate (prisma-engines) and drizzle-kit",
+  "description": "Database schema management for ts-grm with SQL migrations, standalone DDL generation and a JSON operation protocol.",
   "main": "./dist/index.mjs",
   "types": "./dist/index.d.mts",
   "exports": {
@@ -19,6 +19,10 @@
       "types": "./dist/vendor/rename-patches.d.mts",
       "import": "./dist/vendor/rename-patches.mjs",
       "require": "./dist/vendor/rename-patches.mjs"
+    },
+    "./protocol": {
+      "types": "./dist/protocol.d.mts",
+      "import": "./dist/protocol.mjs"
     },
     "./ddl": {
       "types": "./dist/ddl-entry.d.mts",
@@ -130,6 +134,7 @@
   "dependencies": {
     "@babel/parser": "7.29.9",
     "picomatch": "4.0.7",
-    "proper-lockfile": "4.1.2"
+    "proper-lockfile": "4.1.2",
+    "zod": "4.3.6"
   }
 }

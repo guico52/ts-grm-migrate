@@ -25,3 +25,7 @@ Atomic renewable local leases use the external MIT-licensed `proper-lockfile` pa
 Table-name glob patterns are compiled using the external MIT-licensed `picomatch` package.
 
 - @see https://github.com/micromatch/picomatch
+
+## Zod
+
+The experimental protocol entry uses [Zod](https://github.com/colinhacks/zod) (MIT) for document validation, TypeScript inference and JSON Schema export.

@@ -1,0 +1,69 @@
+# JSON operation protocol v1 (preview)
+
+The `ts-grm-migrate/protocol` entry edits an in-memory catalog. It does not open a database, load ts-grm, generate migrations or change the default CLI. The preview API can change before release. See the [runnable example](../README.md#json-operations-preview) and [orders fixture](examples/orders.changeset.json).
+
+## Client contract
+
+1. Start with `emptyCatalog()` at revision 0. Give each change set a unique `id` and pin its `baseRevision` when sharing a draft. An omitted ID uses `crypto.randomUUID()` in Node or a secure browser context.
+2. Pass a JSON string or a parsed document to `applyChangeSet(catalog, input)`. Pass the original text to detect duplicate keys. The engine validates the document, expands shorthands and resolves each operation against the state left by previous operations in that request.
+3. Keep the returned `catalog` only on success. One accepted change set advances the revision once. Treat catalogs and operation records as immutable. The returned `operations` have object IDs, dependencies and before/after state for inspection.
+4. Save the returned `changeset` with its assigned ID and base revision for replay against the same starting state and protocol implementation. An exact retry on an already updated catalog returns zero operations. A changed payload under the same ID fails with `id_conflict`. A new change against an old revision fails with `stale_revision`.
+
+Object IDs are derived from the change ID and the creation operation's ordinal. Object keys are sorted before expansion. Array order is significant. Use unique change IDs across clients. A newly created object gets a new identity even if it reuses an old name.
+
+## Operations
+
+| Object | Supported actions | Notes |
+| --- | --- | --- |
+| table | create, alter, rename, drop | Defaults to schema `public`. Contains at least one column at commit. |
+| column | create, alter, rename, drop | Required unless `nullable: true`. Use `unset` for default, comment or identity removal. |
+| primaryKey, unique | create, alter, rename, drop | Ordered column list. At most one primary key per table. |
+| foreignKey | create, alter, rename, drop | Reference an existing primary or unique key in order. |
+| check | create, alter, rename, drop | Typed comparisons and boolean combinations. |
+| index | create, alter, rename, drop | Ordered columns with optional asc/desc and uniqueness. |
+
+Table names resolve in the indicated namespace. A short member name uses the enclosing table. Supply `table` on a standalone member operation, a qualified column target, or an identity reference `{"id":"…"}` for an existing member. Names use exact comparisons. Identifier folding and database-specific limits belong to future dialect compilation.
+
+```json
+{
+  "protocolVersion": 1,
+  "kind": "changeset",
+  "id": "edit-orders",
+  "baseRevision": 1,
+  "operations": [
+    {
+      "op": "table.alter",
+      "target": "orders",
+      "operations": [
+        { "op": "column.rename", "target": "user_id", "name": "buyer_id" },
+        { "op": "column.rename", "target": "buyer_id", "name": "member_id" },
+        { "op": "column.alter", "target": "status", "changes": { "length": 64 }, "unset": ["default"] },
+        { "op": "index.create", "name": "idx_amount", "definition": { "columns": ["amount"] } }
+      ]
+    }
+  ]
+}
+```
+
+Create referenced objects first. A table creation expands column flags (`primary`, `unique`, `index`, `check`) and `manyToOne` into physical members of the logical catalog. The relationship shorthand creates a fresh column using the referenced key type, an FK and an optional index. For composite keys or shared columns use explicit foreign keys. Dropping a table removes owned members. Explicitly remove incoming dependencies before dropping an object.
+
+## Types and checks
+
+Use `int16`, `int32`, `int64`, `float32`, `float64`, `decimal`, `string`, `fixedString`, `text`, `boolean`, `enum`, `date`, `time`, `timestamp`, `uuid` or `json`. Use a tagged decimal string for precision and a tagged int64 string beyond the safe integer range. Timestamp defaults accept `{"fn":"currentTimestamp"}`. A field check may use `{"self":true}`. Table checks use `{"column":"amount"}`. Combine comparisons (`eq`, `ne`, `gt`, `gte`, `lt`, `lte`) with `and`, `or` and `not`. Native SQL expressions and dialect-specific overrides are outside this preview.
+
+## Queries and diagnostics
+
+`queryCatalog(catalog, query)` returns `revision` and `items`. Use `table.get` for a table with its members, `object.list` with optional `table` and `objectKind`, or `object.dependencies` for incoming references.
+
+```json
+{
+  "protocolVersion": 1,
+  "kind": "query",
+  "source": "working",
+  "op": "object.dependencies",
+  "target": { "table": "orders", "column": "member_id" },
+  "recursive": true
+}
+```
+
+`changeSetSchema()` and `querySchema()` export JSON Schema from the runtime definitions. `parseChangeSet()` and `parseQuery()` validate document structure. Reference binding, type compatibility and dependency checks run during application. Handle `ProtocolError.code` and `path` for client feedback. A failed change leaves the input catalog intact.
